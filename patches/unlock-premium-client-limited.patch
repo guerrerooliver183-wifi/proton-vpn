@@ -188,6 +188,37 @@ index b2ed88bd1..983cc99b0 100644
          hasStates = hasStates,
          textMatch = match,
      )
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/GetQuickConnectIntent.kt b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/GetQuickConnectIntent.kt
+index fc2c7a542..ea4188e1b 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/GetQuickConnectIntent.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/GetQuickConnectIntent.kt
+@@ -41,13 +41,25 @@ class GetQuickConnectIntent @Inject constructor(
+     suspend operator fun invoke(): ConnectIntent {
+         val vpnUser = currentUser.vpnUser()
+ 
+-        if (vpnUser == null || vpnUser.isFreeUser) {
++        if (vpnUser == null) {
+             return ConnectIntent.Default
+         }
+ 
+         val protocolSelection = userSettings.protocol.first()
+         val smartProtocols = getSmartProtocols()
+ 
++        if (vpnUser.isFreeUser) {
++            val lastConnectIntent = recentsManager.getMostRecentConnection().first()?.connectIntent
++            return lastConnectIntent?.takeIf { quickConnectIntent ->
++                getIntentAvailability(
++                    connectIntent = quickConnectIntent,
++                    vpnUser = vpnUser,
++                    settingsProtocol = protocolSelection,
++                    smartProtocols = smartProtocols,
++                ) == ConnectIntentAvailability.ONLINE
++            } ?: ConnectIntent.Default
++        }
++
+         return when (val defaultConnection = observeDefaultConnection(vpnUser).first()) {
+             DefaultConnection.LastConnection -> recentsManager.getMostRecentConnection().first()?.connectIntent
+             DefaultConnection.FastestConnection -> ConnectIntent.Fastest
 diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
 index 27f498ff0..6602881ba 100644
 --- a/app/src/main/res/values-ar/strings.xml
@@ -996,3 +1027,60 @@ index 9d2570fc5..84bcad1b9 100644
              adapter.countries(includeFreeServers = true).first().counts()
          )
      }
+diff --git a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/GetQuickConnectIntentTests.kt b/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/GetQuickConnectIntentTests.kt
+index 9c783c8cc..6c41ec497 100644
+--- a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/GetQuickConnectIntentTests.kt
++++ b/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/GetQuickConnectIntentTests.kt
+@@ -125,6 +125,52 @@ class GetQuickConnectIntentTests {
+         assertEquals(expectedQuickConnectIntent, quickConnectIntent)
+     }
+ 
++    @Test
++    fun `GIVEN free VPN user with available recent WHEN getting quick connect intent THEN returns recent intent`() = testScope.runTest {
++        testUserProvider.vpnUser = freeUser
++        val recentIntent = createConnectIntentFastestInCountry()
++        mostRecentConnectionFlow.value = RecentConnection.UnnamedRecent(
++            id = 1L,
++            isPinned = false,
++            connectIntent = recentIntent,
++        )
++        coEvery {
++            mockGetIntentAvailability(
++                connectIntent = recentIntent,
++                vpnUser = freeUser,
++                settingsProtocol = settingsFlow.value.protocol,
++                smartProtocols = any(),
++            )
++        } returns ConnectIntentAvailability.ONLINE
++
++        val quickConnectIntent = getQuickConnectIntent()
++
++        assertEquals(recentIntent, quickConnectIntent)
++    }
++
++    @Test
++    fun `GIVEN free VPN user with unavailable recent WHEN getting quick connect intent THEN returns Fastest`() = testScope.runTest {
++        testUserProvider.vpnUser = freeUser
++        val recentIntent = createConnectIntentFastestInCountry()
++        mostRecentConnectionFlow.value = RecentConnection.UnnamedRecent(
++            id = 1L,
++            isPinned = false,
++            connectIntent = recentIntent,
++        )
++        coEvery {
++            mockGetIntentAvailability(
++                connectIntent = recentIntent,
++                vpnUser = freeUser,
++                settingsProtocol = settingsFlow.value.protocol,
++                smartProtocols = any(),
++            )
++        } returns ConnectIntentAvailability.UNAVAILABLE_PLAN
++
++        val quickConnectIntent = getQuickConnectIntent()
++
++        assertEquals(createConnectIntentFastest(), quickConnectIntent)
++    }
++
+     @Test
+     fun `GIVEN paid VPN user AND default connection is available WHEN getting quick connect intent THEN return saved default connect intent`() = testScope.runTest {
+         val recentId = 1L
