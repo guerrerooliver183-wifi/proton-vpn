@@ -188,6 +188,47 @@ index b2ed88bd1..983cc99b0 100644
          hasStates = hasStates,
          textMatch = match,
      )
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/ConnectingUpdatesRecents.kt b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/ConnectingUpdatesRecents.kt
+index 95e98aa79..2b4e64505 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/ConnectingUpdatesRecents.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/ConnectingUpdatesRecents.kt
+@@ -28,7 +28,6 @@ import com.protonvpn.android.vpn.VpnStatusProviderUI
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.filterNotNull
+-import kotlinx.coroutines.flow.flowOf
+ import kotlinx.coroutines.flow.launchIn
+ import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.flow.onEach
+@@ -45,19 +44,15 @@ class ConnectingUpdatesRecents @Inject constructor(
+ ) {
+     init {
+         currentUser.vpnUserFlow.flatMapLatestNotNull { user ->
+-            if (!user.isFreeUser) {
+-                vpnStatusProvider.uiStatus
+-                    .map { vpnStatus ->
+-                        vpnStatus.connectIntent.takeIf { vpnStatus.state !is VpnState.Disabled }
+-                    }
+-                    .distinctUntilChanged()
+-                    .filterNotNull()
+-                    .onEach { connectIntent ->
+-                        recentsDao.insertOrUpdateForConnection(user.userId, connectIntent, clock())
+-                    }
+-            } else {
+-                flowOf(Unit)
+-            }
++            vpnStatusProvider.uiStatus
++                .map { vpnStatus ->
++                    vpnStatus.connectIntent.takeIf { vpnStatus.state !is VpnState.Disabled }
++                }
++                .distinctUntilChanged()
++                .filterNotNull()
++                .onEach { connectIntent ->
++                    recentsDao.insertOrUpdateForConnection(user.userId, connectIntent, clock())
++                }
+         }.launchIn(mainScope)
+     }
+ }
 diff --git a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/DefaultConnectionViewStateFlow.kt b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/DefaultConnectionViewStateFlow.kt
 index 748a1f167..41e93a087 100644
 --- a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/DefaultConnectionViewStateFlow.kt
@@ -306,6 +347,67 @@ index 7521a800e..6b7848bbc 100644
                          ConnectIntentAvailability.EXCLUDED,
                          ConnectIntentAvailability.NO_SERVERS -> null
                      }
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/RecentsListViewStateFlow.kt b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/RecentsListViewStateFlow.kt
+index 82a006369..ca4dac5b3 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/RecentsListViewStateFlow.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/RecentsListViewStateFlow.kt
+@@ -51,7 +51,6 @@ import dagger.Reusable
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.FlowCollector
+ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.flowOf
+ import javax.inject.Inject
+ 
+ data class RecentsListViewState(
+@@ -85,20 +84,15 @@ class RecentsListViewStateFlow @Inject constructor(
+ 
+     private val dataFlow =
+         currentUser.vpnUserFlow.flatMapLatestNotNull { vpnUser ->
+-            if (vpnUser.isFreeUser) {
+-                // Don't fetch recents data for free users.
+-                flowOf(RecentsData(vpnUser, emptyList(), null))
+-            } else {
+-                combine(
+-                    recentsManager.getRecentsList(),
+-                    recentsManager.getMostRecentConnection(),
+-                ) { recents, mostRecentConnection ->
+-                    RecentsData(
+-                        user = vpnUser,
+-                        recents = recents,
+-                        mostRecentConnection = mostRecentConnection,
+-                    )
+-                }
++            combine(
++                recentsManager.getRecentsList(),
++                recentsManager.getMostRecentConnection(),
++            ) { recents, mostRecentConnection ->
++                RecentsData(
++                    user = vpnUser,
++                    recents = recents,
++                    mostRecentConnection = mostRecentConnection,
++                )
+             }
+         }
+ 
+@@ -177,7 +171,17 @@ class RecentsListViewStateFlow @Inject constructor(
+             val intent = recentConnection.connectIntent
+             if (intent != connectionCardIntent || recentConnection.isPinned) {
+                 val protocol = settingsForConnection.fastGetFor(globalSettings, intent).protocol
+-                mapToRecentItemViewState(recentConnection, connectedIntent, connectedServer, vpnUser, protocol, smartProtocols)
++                val recentItem = mapToRecentItemViewState(
++                    recentConnection,
++                    connectedIntent,
++                    connectedServer,
++                    vpnUser,
++                    protocol,
++                    smartProtocols,
++                )
++                recentItem.takeIf {
++                    vpnUser?.isFreeUser != true || it.availability != ConnectIntentAvailability.UNAVAILABLE_PLAN
++                }
+             } else {
+                 null
+             }
 diff --git a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SettingsViewModel.kt b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SettingsViewModel.kt
 index dfe7be26f..9d56ea280 100644
 --- a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SettingsViewModel.kt
@@ -1269,6 +1371,26 @@ index 9d2570fc5..84bcad1b9 100644
              adapter.countries(includeFreeServers = true).first().counts()
          )
      }
+diff --git a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/ConnectingUpdatesRecentsTests.kt b/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/ConnectingUpdatesRecentsTests.kt
+index a32257767..9fc845e74 100644
+--- a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/ConnectingUpdatesRecentsTests.kt
++++ b/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/ConnectingUpdatesRecentsTests.kt
+@@ -113,13 +113,13 @@ class ConnectingUpdatesRecentsTests {
+     }
+ 
+     @Test
+-    fun `when free user connects then no connection is added to recents`() = testScope.runTest {
++    fun `when free user connects then connection is added to recents`() = testScope.runTest {
+         testUserProvider.vpnUser = freeUser
+         val connectionParams = ConnectionParams(connectIntent, server, null, null)
+         vpnStateMonitor.updateStatus(VpnStateMonitor.Status(VpnState.Connecting, connectionParams))
+         vpnStateMonitor.updateStatus(VpnStateMonitor.Status(VpnState.Connected, connectionParams))
+ 
+-        coVerify { mockRecentsDao wasNot Called }
++        coVerify { mockRecentsDao.insertOrUpdateForConnection(freeUser.userId, connectIntent, any()) }
+     }
+ 
+     @Test
 diff --git a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/GetQuickConnectIntentTests.kt b/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/GetQuickConnectIntentTests.kt
 index 9c783c8cc..7a12af7b6 100644
 --- a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/GetQuickConnectIntentTests.kt
@@ -1405,3 +1527,26 @@ index 83977d6bb..0b7ca7086 100644
 +    }
 +
  }
+diff --git a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/RecentsListViewStateFlowTests.kt b/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/RecentsListViewStateFlowTests.kt
+index 5fa579cd8..b4070d044 100644
+--- a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/RecentsListViewStateFlowTests.kt
++++ b/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/RecentsListViewStateFlowTests.kt
+@@ -352,7 +352,7 @@ class RecentsListViewStateFlowTests {
+     }
+ 
+     @Test
+-    fun noRecentsShownToFreeUsers() = testScope.runTest {
++    fun freeUsersSeeRecentsButNotPlusOnlyDestinations() = testScope.runTest {
+         coEvery { mockRecentsManager.getRecentsList() } returns flowOf(DefaultRecents)
+         currentUserProvider.vpnUser = TestUser.freeUser.vpnUser
+         val servers = listOf(
+@@ -363,7 +363,8 @@ class RecentsListViewStateFlowTests {
+         )
+         serverManager.setServers(servers, null)
+         val viewState = viewStateFlow.first()
+-        assertEquals(emptyList(), viewState.recents.map { it.availability })
++        assertTrue(viewState.recents.isNotEmpty())
++        assertFalse(viewState.recents.any { it.availability == ConnectIntentAvailability.UNAVAILABLE_PLAN })
+     }
+ 
+     @Test
