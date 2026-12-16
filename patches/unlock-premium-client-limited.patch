@@ -56,6 +56,130 @@ index 479cde329..03be42c69 100644
                  }
  
                  ServerGroupsMainScreenState(
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/countries/ui/ServerGroupsViewModel.kt b/app/src/main/java/com/protonvpn/android/redesign/countries/ui/ServerGroupsViewModel.kt
+index a7bd07eeb..570a1aa06 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/countries/ui/ServerGroupsViewModel.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/countries/ui/ServerGroupsViewModel.kt
+@@ -27,6 +27,7 @@ import androidx.lifecycle.SavedStateHandle
+ import androidx.lifecycle.ViewModel
+ import androidx.lifecycle.viewModelScope
+ import com.protonvpn.android.R
++import com.protonvpn.android.auth.data.VpnUser
+ import com.protonvpn.android.auth.usecase.CurrentUser
+ import com.protonvpn.android.logging.ProtonLogger
+ import com.protonvpn.android.logging.UiConnect
+@@ -167,9 +168,6 @@ abstract class ServerGroupsViewModel<MainStateT>(
+         val server: Server?,
+     )
+ 
+-    // Free servers are not shown on the server lists (except for gateways).
+-    protected val includeFreeServers = false
+-
+     // Helper flows
+     val localeFlow = MutableStateFlow<Locale?>(null)
+     private val userTierFlow = currentUser.vpnUserFlow.map { it?.maxTier }
+@@ -212,7 +210,12 @@ abstract class ServerGroupsViewModel<MainStateT>(
+                     currentConnection,
+                     translations
+                 ).map { items ->
+-                    subScreenState(savedState, items, translations)
++                    subScreenState(
++                        savedState,
++                        items,
++                        translations,
++                        includeFreeServers = userTier == null || userTier == VpnUser.FREE_TIER,
++                    )
+                 }
+             } else {
+                 flowOf(null)
+@@ -225,8 +228,9 @@ abstract class ServerGroupsViewModel<MainStateT>(
+         locale: Locale,
+         currentConnection: ActiveConnection?,
+         translations: TranslationsData?,
+-    ): Flow<List<ServerGroupUiItem>> =
+-        when (savedState) {
++    ): Flow<List<ServerGroupUiItem>> {
++        val includeFreeServers = userTier == null || userTier == VpnUser.FREE_TIER
++        return when (savedState) {
+             is CitiesScreenSaveState -> when (savedState.selectedFilter) {
+                 ServerFilterType.All, ServerFilterType.P2P ->
+                     dataAdapter.cities(savedState.selectedFilter, savedState.countryId, translations, includeFreeServers)
+@@ -267,11 +271,13 @@ abstract class ServerGroupsViewModel<MainStateT>(
+                 addAll(items)
+             }
+         }
++    }
+ 
+     private suspend fun getCitiesScreenFilterButtons(
+         availableTypes: Set<ServerFilterType>,
+         selectedFilter: ServerFilterType,
+-        savedState: CitiesScreenSaveState
++        savedState: CitiesScreenSaveState,
++        includeFreeServers: Boolean,
+     ): List<FilterButton> {
+         val allLabel = if (dataAdapter.haveStates(savedState.countryId, includeFreeServers))
+             R.string.country_filter_states
+@@ -312,6 +318,7 @@ abstract class ServerGroupsViewModel<MainStateT>(
+         savedState: ServerGroupsSubScreenSaveState,
+         items: List<ServerGroupUiItem>,
+         translations: TranslationsData?,
++        includeFreeServers: Boolean,
+     ): ServerGroupsSubScreenState {
+         return when (savedState) {
+             is CitiesScreenSaveState -> CitiesScreenState(
+@@ -320,7 +327,8 @@ abstract class ServerGroupsViewModel<MainStateT>(
+                 filterButtons = getCitiesScreenFilterButtons(
+                     dataAdapter.availableTypesFor(savedState.countryId),
+                     savedState.selectedFilter,
+-                    savedState
++                    savedState,
++                    includeFreeServers,
+                 ),
+                 items = items,
+             )
+@@ -356,7 +364,7 @@ abstract class ServerGroupsViewModel<MainStateT>(
+         val isConnectIntentFastest = connection?.intent?.matchesFastestItem() ?: false
+         return ServerGroupUiItem.ServerGroup(
+             data = this,
+-            available = userTier == null || (countryId?.isFastest == true || (userTier > 0 && userTier >= tier)),
++            available = userTier == null || (countryId?.isFastest == true || userTier >= tier),
+             connected = connection?.server.isCompatibleWith(
+                 itemConnectIntent,
+                 matchFastest = !isItemFastest || isConnectIntentFastest
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/countries/ui/ServerListViewModelDataAdapterLegacy.kt b/app/src/main/java/com/protonvpn/android/redesign/countries/ui/ServerListViewModelDataAdapterLegacy.kt
+index b2ed88bd1..983cc99b0 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/countries/ui/ServerListViewModelDataAdapterLegacy.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/countries/ui/ServerListViewModelDataAdapterLegacy.kt
+@@ -22,6 +22,7 @@ package com.protonvpn.android.redesign.countries.ui
+ import com.protonvpn.android.redesign.CityStateId
+ import com.protonvpn.android.redesign.CountryId
+ import com.protonvpn.android.redesign.ServerId
++import com.protonvpn.android.auth.data.VpnUser
+ import com.protonvpn.android.redesign.countries.TranslationsData
+ import com.protonvpn.android.redesign.countries.city
+ import com.protonvpn.android.redesign.countries.state
+@@ -177,15 +178,17 @@ class ServerListViewModelDataAdapterLegacy @Inject constructor(
+ }
+ 
+ fun List<Server>.toCountryItem(countryCode: String, entryCountryId: CountryId?, match: TextMatch? = null): ServerGroupItemData.Country {
++    val tier = minOf { it.tier }
++    val serversForTier = if (tier == VpnUser.FREE_TIER) filter { it.tier == VpnUser.FREE_TIER } else this
+     // Same grouping as in cities(): countries with states are listed by state.
+-    val hasStates = any { it.state != null }
++    val hasStates = serversForTier.any { it.state != null }
+     val cityOrStateSelector = if (hasStates) Server::state else Server::city
+     return ServerGroupItemData.Country(
+         countryId = CountryId(countryCode),
+         entryCountryId = entryCountryId,
+-        inMaintenance = all { !it.online },
+-        tier = minOf { it.tier },
+-        cityStateCount = mapNotNull(cityOrStateSelector).distinct().size,
++        inMaintenance = serversForTier.all { !it.online },
++        tier = tier,
++        cityStateCount = serversForTier.mapNotNull(cityOrStateSelector).distinct().size,
+         hasStates = hasStates,
+         textMatch = match,
+     )
 diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
 index 27f498ff0..6602881ba 100644
 --- a/app/src/main/res/values-ar/strings.xml
@@ -561,7 +685,7 @@ index 594578f3e..52b433890 100644
      <string name="country_filter_cities_list_header">Cities (%1$d)</string>
      <string name="country_filter_states_list_header">States (%1$d)</string>
 diff --git a/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt b/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt
-index b237e39af..36b34a43c 100644
+index b237e39af..dff91f01f 100644
 --- a/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt
 +++ b/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt
 @@ -21,6 +21,7 @@ package com.protonvpn.app.redesign.countries
@@ -572,6 +696,22 @@ index b237e39af..36b34a43c 100644
  import com.protonvpn.android.models.vpn.ConnectionParams
  import com.protonvpn.android.redesign.CityStateId
  import com.protonvpn.android.redesign.CountryId
+@@ -34,6 +35,7 @@ import com.protonvpn.android.redesign.countries.ui.ServerGroupUiItem
+ import com.protonvpn.android.redesign.countries.ui.ServerGroupsMainScreenSaveState
+ import com.protonvpn.android.redesign.countries.ui.ServerGroupsMainScreenState
+ import com.protonvpn.android.redesign.countries.ui.ServerListViewModelDataAdapter
++import com.protonvpn.android.redesign.countries.ui.ServersScreenState
+ import com.protonvpn.android.redesign.main_screen.ui.ShouldShowcaseRecents
+ import com.protonvpn.android.redesign.vpn.ConnectIntent
+ import com.protonvpn.android.servers.api.SERVER_FEATURE_TOR
+@@ -64,7 +66,6 @@ import org.junit.Rule
+ import org.junit.Test
+ import org.junit.runner.RunWith
+ import org.robolectric.RobolectricTestRunner
+-import java.util.ArrayDeque
+ import java.util.Locale
+ import javax.inject.Inject
+ 
 @@ -166,6 +167,54 @@ class CountriesViewModelTests {
          }
      }
@@ -627,7 +767,139 @@ index b237e39af..36b34a43c 100644
      @Test
      fun connectTest() = runTest {
          var connectCalled = false
-@@ -425,19 +474,17 @@ class CountriesViewModelTests {
+@@ -255,21 +304,50 @@ class CountriesViewModelTests {
+     }
+ 
+     @Test
+-    fun freeUserCanOpenCountry() = runTest {
++    fun freeUserCanSelectFreeCountryAndCityServers() = runTest {
+         currentUserProvider.vpnUser = TestUser.freeUser.vpnUser
+-        val viewModel = countriesViewModelInjector.getViewModel()
++        val intents = mutableListOf<ConnectIntent>()
++        val viewModel = countriesViewModelInjector.getViewModel(connect = { _, intent, _ -> intents += intent })
++        val freeCity = "Warsaw"
+         serverManager.setServers(
+-            listOf(createServer(exitCountry = "US"), createServer(exitCountry = "JP")),
++            listOf(
++                createServer(serverName = "PL-FREE#1", exitCountry = "PL", city = freeCity, tier = 0),
++                createServer(serverName = "PL-PLUS#1", exitCountry = "PL", city = "Cracow", tier = 1),
++            ),
+             null,
+         )
+         viewModel.localeFlow.value = localePl
+ 
+         val state = viewModel.stateFlow.filterNotNull().first()
+-        val last = state.items.last() as ServerGroupUiItem.ServerGroup
+-        viewModel.onItemOpen(last, state.selectedFilter)
++        val country = state.items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
++            .single { it.data.countryId == CountryId("PL") }
++        assertTrue(country.available)
++        viewModel.onItemOpen(country, state.selectedFilter)
++
++        val citiesState = viewModel.subScreenStateFlow.filterNotNull().first() as CitiesScreenState
++        assertEquals("PL", citiesState.countryId.countryCode)
++        val city = citiesState.items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
++            .single { it.data is ServerGroupItemData.City }
++        assertEquals(freeCity, (city.data as ServerGroupItemData.City).name)
++        assertEquals(0, city.data.tier)
++        assertTrue(city.available)
++
++        viewModel.onItemOpen(city, citiesState.selectedFilter)
++        val serversState = viewModel.subScreenStateFlow.filterNotNull()
++            .first { it is ServersScreenState } as ServersScreenState
++        val servers = serversState.items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
++            .filter { it.data is ServerGroupItemData.Server }
++        assertEquals(listOf("PL-FREE#1"), servers.map { (it.data as ServerGroupItemData.Server).name })
++        assertTrue(servers.single().available)
+ 
+-        val subState = viewModel.subScreenStateFlow.filterNotNull().first()
+-        assertEquals("US", (subState as CitiesScreenState).countryId.countryCode)
++        viewModel.onItemConnect(
++            vpnUiDelegate = FakeVpnUiDelegate(),
++            item = city,
++            filterType = citiesState.selectedFilter,
++            navigateToHome = {},
++            launchUpgrade = { Assert.fail() },
++        )
++        assertEquals(ConnectIntent.FastestInCity(CountryId("PL"), freeCity, emptySet()), intents.single())
+     }
+ 
+     @Test
+@@ -306,7 +384,7 @@ class CountriesViewModelTests {
+     }
+ 
+     @Test
+-    fun `countries with only free servers are not listed`() = runTest {
++    fun `free countries are listed in the free section`() = runTest {
+         serverManager.setServers(
+             listOf(
+                 createServer(exitCountry = "PL", tier = 0),
+@@ -317,11 +395,11 @@ class CountriesViewModelTests {
+         viewModel.localeFlow.value = localePl
+ 
+         val state = viewModel.stateFlow.filterNotNull().first()
+-        state.assertCountries(listOf("US"), shouldHaveFastest = false)
++        state.assertCountries(listOf("PL", "US"), shouldHaveFastest = true)
+     }
+ 
+     @Test
+-    fun `country tier ignores free servers`() = runTest {
++    fun `country with free servers is listed as free`() = runTest {
+         serverManager.setServers(
+             listOf(
+                 createServer(exitCountry = "PL", tier = 0),
+@@ -332,13 +410,16 @@ class CountriesViewModelTests {
+         viewModel.localeFlow.value = localePl
+ 
+         val state = viewModel.stateFlow.filterNotNull().first()
+-        val country = state.items.filterIsInstance<ServerGroupUiItem.ServerGroup>().single().data
++        val country = state.items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
++            .map { it.data }
++            .filterIsInstance<ServerGroupItemData.Country>()
++            .single { it.countryId == CountryId("PL") }
+         assertEquals(CountryId("PL"), country.countryId)
+-        assertEquals(1, country.tier)
++        assertEquals(0, country.tier)
+     }
+ 
+     @Test
+-    fun `country is in maintenance when only its free servers are online`() = runTest {
++    fun `country is available when its free servers are online`() = runTest {
+         serverManager.setServers(
+             listOf(
+                 createServer(exitCountry = "PL", tier = 0, isOnline = true),
+@@ -349,8 +430,28 @@ class CountriesViewModelTests {
+         viewModel.localeFlow.value = localePl
+ 
+         val state = viewModel.stateFlow.filterNotNull().first()
+-        val country = state.items.filterIsInstance<ServerGroupUiItem.ServerGroup>().single().data
+-        assertTrue(country.inMaintenance)
++        val country = state.items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
++            .single { it.data is ServerGroupItemData.Country }
++        assertFalse(country.data.inMaintenance)
++    }
++
++    @Test
++    fun `plus servers do not hide maintenance of an offline free country`() = runTest {
++        currentUserProvider.vpnUser = TestUser.freeUser.vpnUser
++        val viewModel = countriesViewModelInjector.getViewModel()
++        serverManager.setServers(
++            listOf(
++                createServer(exitCountry = "PL", tier = 0, isOnline = false),
++                createServer(exitCountry = "PL", tier = 1, isOnline = true),
++            ),
++            null,
++        )
++        viewModel.localeFlow.value = localePl
++
++        val state = viewModel.stateFlow.filterNotNull().first()
++        val country = state.items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
++            .single { it.data is ServerGroupItemData.Country }
++        assertTrue(country.data.inMaintenance)
+     }
+ 
+     @Test
+@@ -425,20 +526,15 @@ class CountriesViewModelTests {
          expectedBanner : ServerGroupUiItem.BannerType? = null,
          countriesAvailable: Boolean = true,
      ) {
@@ -645,12 +917,35 @@ index b237e39af..36b34a43c 100644
  
          assertEquals(expectedFilter, selectedFilter)
 -        assertEquals(expectedCountries.size, header.count) // Header shouldn't be included
+-        assertEquals(
+-            (if (shouldHaveFastest) listOf(CountryId.fastest) else emptyList()) + expectedCountries.map { CountryId(it) },
+-            countries.map { it.data.countryId }
+-        )
 +        assertEquals(expectedCountries.size, headers.sumOf { it.count })
 +        assertEquals(expectedBanner, banners.singleOrNull()?.type)
-         assertEquals(
-             (if (shouldHaveFastest) listOf(CountryId.fastest) else emptyList()) + expectedCountries.map { CountryId(it) },
--            countries.map { it.data.countryId }
-+            countryIds
-         )
++        assertEquals(expectedCountries.map { CountryId(it) }, countryIds.filterNot { it.isFastest })
          assertEquals(shouldHaveFastest, countries.any { it.data.countryId == CountryId.fastest })
          assertEquals(expectedFilterButtons, filterButtons.map { it.filter })
+         assertTrue(countries.all { it.available == countriesAvailable })
+diff --git a/app/src/test/java/com/protonvpn/app/redesign/countries/ServerListViewModelDataAdapterTests.kt b/app/src/test/java/com/protonvpn/app/redesign/countries/ServerListViewModelDataAdapterTests.kt
+index 9d2570fc5..84bcad1b9 100644
+--- a/app/src/test/java/com/protonvpn/app/redesign/countries/ServerListViewModelDataAdapterTests.kt
++++ b/app/src/test/java/com/protonvpn/app/redesign/countries/ServerListViewModelDataAdapterTests.kt
+@@ -399,7 +399,7 @@ class ServerListViewModelDataAdapterTests {
+     }
+ 
+     @Test
+-    fun `country city count includes distinct cities or states of its servers`() = runTest {
++    fun `country city count uses tier zero inventory for free countries`() = runTest {
+         setServers(
+             listOf(
+                 createServer(exitCountry = "PL", city = "Warsaw", serverName = "PL#1"),
+@@ -424,7 +424,7 @@ class ServerListViewModelDataAdapterTests {
+             adapter.countries(includeFreeServers = false).first().counts()
+         )
+         assertEquals(
+-            mapOf("PL" to (3 to false), "US" to (2 to true), "CH" to (0 to false)),
++            mapOf("PL" to (1 to false), "US" to (2 to true), "CH" to (0 to false)),
+             adapter.countries(includeFreeServers = true).first().counts()
+         )
+     }
