@@ -1,0 +1,656 @@
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/countries/ui/CountriesViewModel.kt b/app/src/main/java/com/protonvpn/android/redesign/countries/ui/CountriesViewModel.kt
+index 479cde329..03be42c69 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/countries/ui/CountriesViewModel.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/countries/ui/CountriesViewModel.kt
+@@ -66,23 +66,41 @@ class CountriesViewModel @Inject constructor(
+         currentConnection: ActiveConnection?,
+     ): Flow<ServerGroupsMainScreenState> =
+         savedStateFlow.flatMapLatest { savedState ->
+-            dataAdapter.countries(savedState.selectedFilter, includeFreeServers).map { countries ->
++            dataAdapter.countries(
++                savedState.selectedFilter,
++                includeFreeServers = savedState.selectedFilter == ServerFilterType.All,
++            ).map { countries ->
+                 val filterType = savedState.selectedFilter
+                 val isFreeUser = userTier != null && userTier == VpnUser.FREE_TIER
+-
+-                val connectableItems = buildList {
+-                    if (!isFreeUser && countries.size > 1)
+-                        add(fastestCountryItem(filterType))
+-                    addAll(countries.sortedForUi(locale))
+-                }.map {
++                val sortedCountries = countries.sortedForUi(locale)
++                val connectableCountries = sortedCountries.map {
+                     it.toState(userTier, filterType, currentConnection)
+                 }
+ 
+-                val uiItems = buildList {
+-                    add(ServerGroupUiItem.Header(filterType.headerLabel(isFreeUser), countries.size, filterType.info))
+-                    if (isFreeUser)
+-                        add(ServerGroupUiItem.Banner(filterType.bannerType))
+-                    addAll(connectableItems)
++                val uiItems = if (filterType == ServerFilterType.All) {
++                    val freeCountries = connectableCountries.filter { it.data.tier == VpnUser.FREE_TIER }
++                    val plusCountries = connectableCountries.filter { it.data.tier > VpnUser.FREE_TIER }
++                    buildList {
++                        if (freeCountries.isNotEmpty()) {
++                            add(ServerGroupUiItem.Header(R.string.country_filter_free_list_header, freeCountries.size, null))
++                            addAll(freeCountries)
++                        }
++                        if (isFreeUser && plusCountries.isNotEmpty())
++                            add(ServerGroupUiItem.Banner(ServerGroupUiItem.BannerType.Countries))
++                        if (plusCountries.isNotEmpty()) {
++                            add(ServerGroupUiItem.Header(R.string.country_filter_all_list_header_free, plusCountries.size, null))
++                            if (!isFreeUser && countries.size > 1)
++                                add(fastestCountryItem(filterType).toState(userTier, filterType, currentConnection))
++                            addAll(plusCountries)
++                        }
++                    }
++                } else {
++                    buildList {
++                        add(ServerGroupUiItem.Header(filterType.headerLabel(isFreeUser), countries.size, filterType.info))
++                        if (isFreeUser)
++                            add(ServerGroupUiItem.Banner(filterType.bannerType))
++                        addAll(connectableCountries)
++                    }
+                 }
+ 
+                 ServerGroupsMainScreenState(
+diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
+index 27f498ff0..6602881ba 100644
+--- a/app/src/main/res/values-ar/strings.xml
++++ b/app/src/main/res/values-ar/strings.xml
+@@ -1484,6 +1484,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">جميع الدول (%1$d)</string>
+     <string name="country_filter_all_list_header_free">دول Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">دول مجانية (%1$d)</string>
+     <string name="country_filter_countries_list_header">البلدان (%1$d)</string>
+     <string name="country_filter_cities_list_header">المدن (%1$d)</string>
+     <string name="country_filter_states_list_header">الولايات (%1$d)</string>
+diff --git a/app/src/main/res/values-b+es+419/strings.xml b/app/src/main/res/values-b+es+419/strings.xml
+index bd2fc199d..40513654a 100644
+--- a/app/src/main/res/values-b+es+419/strings.xml
++++ b/app/src/main/res/values-b+es+419/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Todos los países (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Países Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Países FREE (%1$d)</string>
+     <string name="country_filter_countries_list_header">Países (%1$d)</string>
+     <string name="country_filter_cities_list_header">Ciudades (%1$d)</string>
+     <string name="country_filter_states_list_header">Estados (%1$d)</string>
+diff --git a/app/src/main/res/values-be/strings.xml b/app/src/main/res/values-be/strings.xml
+index 36acb4165..fe7f7e805 100644
+--- a/app/src/main/res/values-be/strings.xml
++++ b/app/src/main/res/values-be/strings.xml
+@@ -1403,6 +1403,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Усе краіны (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Краіны Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Бясплатныя краіны (%1$d)</string>
+     <string name="country_filter_countries_list_header">Краіны (%1$d)</string>
+     <string name="country_filter_cities_list_header">Гарады (%1$d)</string>
+     <string name="country_filter_states_list_header">Штаты (%1$d)</string>
+diff --git a/app/src/main/res/values-ca/strings.xml b/app/src/main/res/values-ca/strings.xml
+index 4be4a23ad..6a11ed5b3 100644
+--- a/app/src/main/res/values-ca/strings.xml
++++ b/app/src/main/res/values-ca/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Tots els països (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Països Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Països gratuïts (%1$d)</string>
+     <string name="country_filter_countries_list_header">Països (%1$d)</string>
+     <string name="country_filter_cities_list_header">Ciutats (%1$d)</string>
+     <string name="country_filter_states_list_header">Estats (%1$d)</string>
+diff --git a/app/src/main/res/values-cs/strings.xml b/app/src/main/res/values-cs/strings.xml
+index 24221ce96..5792b42c6 100644
+--- a/app/src/main/res/values-cs/strings.xml
++++ b/app/src/main/res/values-cs/strings.xml
+@@ -1403,6 +1403,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Všechny země (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Země Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Země zdarma (%1$d)</string>
+     <string name="country_filter_countries_list_header">Země (%1$d)</string>
+     <string name="country_filter_cities_list_header">Města (%1$d)</string>
+     <string name="country_filter_states_list_header">Státy (%1$d)</string>
+diff --git a/app/src/main/res/values-da/strings.xml b/app/src/main/res/values-da/strings.xml
+index 41b5cf95f..b593bd2bb 100644
+--- a/app/src/main/res/values-da/strings.xml
++++ b/app/src/main/res/values-da/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Alle lande (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus-lande (%1$d)</string>
++    <string name="country_filter_free_list_header">Gratislande (%1$d)</string>
+     <string name="country_filter_countries_list_header">Lande (%1$d)</string>
+     <string name="country_filter_cities_list_header">Byer (%1$d)</string>
+     <string name="country_filter_states_list_header">Stater (%1$d)</string>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index c95436915..d87c1bf8d 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Alle Länder (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus-Länder (%1$d)</string>
++    <string name="country_filter_free_list_header">Kostenlose Länder (%1$d)</string>
+     <string name="country_filter_countries_list_header">Länder (%1$d)</string>
+     <string name="country_filter_cities_list_header">Städte (%1$d)</string>
+     <string name="country_filter_states_list_header">Bundesländer (%1$d)</string>
+diff --git a/app/src/main/res/values-el/strings.xml b/app/src/main/res/values-el/strings.xml
+index 27bc690d3..b494375fd 100644
+--- a/app/src/main/res/values-el/strings.xml
++++ b/app/src/main/res/values-el/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Όλες οι χώρες (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Χώρες Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Δωρεάν χώρες (%1$d)</string>
+     <string name="country_filter_countries_list_header">Χώρες (%1$d)</string>
+     <string name="country_filter_cities_list_header">Πόλεις (%1$d)</string>
+     <string name="country_filter_states_list_header">Πολιτείες (%1$d)</string>
+diff --git a/app/src/main/res/values-es-rES/strings.xml b/app/src/main/res/values-es-rES/strings.xml
+index 27d9189e8..40df6e385 100644
+--- a/app/src/main/res/values-es-rES/strings.xml
++++ b/app/src/main/res/values-es-rES/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Todos los países (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Países Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Países FREE (%1$d)</string>
+     <string name="country_filter_countries_list_header">Países (%1$d)</string>
+     <string name="country_filter_cities_list_header">Ciudades (%1$d)</string>
+     <string name="country_filter_states_list_header">Estados (%1$d)</string>
+diff --git a/app/src/main/res/values-es-rMX/strings.xml b/app/src/main/res/values-es-rMX/strings.xml
+index bd2fc199d..40513654a 100644
+--- a/app/src/main/res/values-es-rMX/strings.xml
++++ b/app/src/main/res/values-es-rMX/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Todos los países (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Países Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Países FREE (%1$d)</string>
+     <string name="country_filter_countries_list_header">Países (%1$d)</string>
+     <string name="country_filter_cities_list_header">Ciudades (%1$d)</string>
+     <string name="country_filter_states_list_header">Estados (%1$d)</string>
+diff --git a/app/src/main/res/values-fa/strings.xml b/app/src/main/res/values-fa/strings.xml
+index 28258d484..00a46721f 100644
+--- a/app/src/main/res/values-fa/strings.xml
++++ b/app/src/main/res/values-fa/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">All countries (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus countries (%1$d)</string>
++    <string name="country_filter_free_list_header">کشورهای رایگان (%1$d)</string>
+     <string name="country_filter_countries_list_header">کشورها (%1$d)</string>
+     <string name="country_filter_cities_list_header">شهرها (%1$d)</string>
+     <string name="country_filter_states_list_header">States (%1$d)</string>
+diff --git a/app/src/main/res/values-fi/strings.xml b/app/src/main/res/values-fi/strings.xml
+index 52b3f7a04..b5abafabd 100644
+--- a/app/src/main/res/values-fi/strings.xml
++++ b/app/src/main/res/values-fi/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Kaikki maat (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus-maat (%1$d)</string>
++    <string name="country_filter_free_list_header">Maksuttomat maat (%1$d)</string>
+     <string name="country_filter_countries_list_header">Maat (%1$d)</string>
+     <string name="country_filter_cities_list_header">Kaupungit (%1$d)</string>
+     <string name="country_filter_states_list_header">Osavaltiot (%1$d)</string>
+diff --git a/app/src/main/res/values-fil/strings.xml b/app/src/main/res/values-fil/strings.xml
+index 1a0ee7294..fff86c4ed 100644
+--- a/app/src/main/res/values-fil/strings.xml
++++ b/app/src/main/res/values-fil/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Lahat ng bansa (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Mga bansang Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Mga libreng bansa (%1$d)</string>
+     <string name="country_filter_countries_list_header">Mga bansa (%1$d)</string>
+     <string name="country_filter_cities_list_header">Mga Lungsod (%1$d)</string>
+     <string name="country_filter_states_list_header">Mga Estado (%1$d)</string>
+diff --git a/app/src/main/res/values-fr/strings.xml b/app/src/main/res/values-fr/strings.xml
+index 005e2eaf6..010da4e0b 100644
+--- a/app/src/main/res/values-fr/strings.xml
++++ b/app/src/main/res/values-fr/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Tous les pays (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Pays Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Pays gratuits (%1$d)</string>
+     <string name="country_filter_countries_list_header">Pays (%1$d)</string>
+     <string name="country_filter_cities_list_header">Villes (%1$d)</string>
+     <string name="country_filter_states_list_header">États (%1$d)</string>
+diff --git a/app/src/main/res/values-hi/strings.xml b/app/src/main/res/values-hi/strings.xml
+index 6e06ae9e9..b48528ceb 100644
+--- a/app/src/main/res/values-hi/strings.xml
++++ b/app/src/main/res/values-hi/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">सभी देश (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus देश (%1$d)</string>
++    <string name="country_filter_free_list_header">मुफ़्त देश (%1$d)</string>
+     <string name="country_filter_countries_list_header">देश (%1$d)</string>
+     <string name="country_filter_cities_list_header">शहर (%1$d)</string>
+     <string name="country_filter_states_list_header">राज्य (%1$d)</string>
+diff --git a/app/src/main/res/values-hu/strings.xml b/app/src/main/res/values-hu/strings.xml
+index 8cdd6bc7c..2d0dd8351 100644
+--- a/app/src/main/res/values-hu/strings.xml
++++ b/app/src/main/res/values-hu/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Minden ország (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus országok (%1$d)</string>
++    <string name="country_filter_free_list_header">Ingyenes országok (%1$d)</string>
+     <string name="country_filter_countries_list_header">Országok (%1$d)</string>
+     <string name="country_filter_cities_list_header">Város (%1$d)</string>
+     <string name="country_filter_states_list_header">Államok (%1$d)</string>
+diff --git a/app/src/main/res/values-in/strings.xml b/app/src/main/res/values-in/strings.xml
+index 25a33aa63..158193953 100644
+--- a/app/src/main/res/values-in/strings.xml
++++ b/app/src/main/res/values-in/strings.xml
+@@ -1283,6 +1283,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Semua negara (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Negara Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Negara gratis (%1$d)</string>
+     <string name="country_filter_countries_list_header">Negara (%1$d)</string>
+     <string name="country_filter_cities_list_header">Kota (%1$d)</string>
+     <string name="country_filter_states_list_header">Negara bagian (%1$d)</string>
+diff --git a/app/src/main/res/values-it/strings.xml b/app/src/main/res/values-it/strings.xml
+index 380bc6b79..d231c5ea9 100644
+--- a/app/src/main/res/values-it/strings.xml
++++ b/app/src/main/res/values-it/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Tutti i paesi (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Paesi Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Paesi gratuiti (%1$d)</string>
+     <string name="country_filter_countries_list_header">Paesi (%1$d)</string>
+     <string name="country_filter_cities_list_header">Città (%1$d)</string>
+     <string name="country_filter_states_list_header">Stati (%1$d)</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index 347fc035b..c38b30706 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1283,6 +1283,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">すべての国 (%1$d)</string>
+     <string name="country_filter_all_list_header_free">プラスの国 (%1$d)</string>
++    <string name="country_filter_free_list_header">無料の国 (%1$d)</string>
+     <string name="country_filter_countries_list_header">国 (%1$d)</string>
+     <string name="country_filter_cities_list_header">都市 (%1$d)</string>
+     <string name="country_filter_states_list_header">州 (%1$d)</string>
+diff --git a/app/src/main/res/values-ka/strings.xml b/app/src/main/res/values-ka/strings.xml
+index d23ee32b0..aacd55185 100644
+--- a/app/src/main/res/values-ka/strings.xml
++++ b/app/src/main/res/values-ka/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">ყველა ქვეყანა (%1$d)</string>
+     <string name="country_filter_all_list_header_free">პლუს ქვეყანა (%1$d)</string>
++    <string name="country_filter_free_list_header">უფასო ქვეყნები (%1$d)</string>
+     <string name="country_filter_countries_list_header">ქვეყნები (%1$d)</string>
+     <string name="country_filter_cities_list_header">ქალაქები (%1$d)</string>
+     <string name="country_filter_states_list_header">შტატები (%1$d)</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index ecb5c365c..51d6e1e41 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1284,6 +1284,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">전체 국가 (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus 국가 (%1$d)</string>
++    <string name="country_filter_free_list_header">무료 국가 (%1$d)</string>
+     <string name="country_filter_countries_list_header">국가 (%1$d)</string>
+     <string name="country_filter_cities_list_header">도시 (%1$d)</string>
+     <string name="country_filter_states_list_header">시/주 (%1$d)</string>
+diff --git a/app/src/main/res/values-ms/strings.xml b/app/src/main/res/values-ms/strings.xml
+index 148c6393e..7928d5ce7 100644
+--- a/app/src/main/res/values-ms/strings.xml
++++ b/app/src/main/res/values-ms/strings.xml
+@@ -1283,6 +1283,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">All countries (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus countries (%1$d)</string>
++    <string name="country_filter_free_list_header">Negara percuma (%1$d)</string>
+     <string name="country_filter_countries_list_header">Countries (%1$d)</string>
+     <string name="country_filter_cities_list_header">Cities (%1$d)</string>
+     <string name="country_filter_states_list_header">States (%1$d)</string>
+diff --git a/app/src/main/res/values-nb-rNO/strings.xml b/app/src/main/res/values-nb-rNO/strings.xml
+index 0c35ac0d5..927a51475 100644
+--- a/app/src/main/res/values-nb-rNO/strings.xml
++++ b/app/src/main/res/values-nb-rNO/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Alle land (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus-land (%1$d)</string>
++    <string name="country_filter_free_list_header">Gratisland (%1$d)</string>
+     <string name="country_filter_countries_list_header">Land (%1$d)</string>
+     <string name="country_filter_cities_list_header">Byer (%1$d)</string>
+     <string name="country_filter_states_list_header">Stater (%1$d)</string>
+diff --git a/app/src/main/res/values-nl/strings.xml b/app/src/main/res/values-nl/strings.xml
+index acbd876d2..862c966c7 100644
+--- a/app/src/main/res/values-nl/strings.xml
++++ b/app/src/main/res/values-nl/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Alle landen (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus landen (%1$d)</string>
++    <string name="country_filter_free_list_header">Gratis landen (%1$d)</string>
+     <string name="country_filter_countries_list_header">Landen (%1$d)</string>
+     <string name="country_filter_cities_list_header">Steden (%1$d)</string>
+     <string name="country_filter_states_list_header">Staten (%1$d)</string>
+diff --git a/app/src/main/res/values-pl/strings.xml b/app/src/main/res/values-pl/strings.xml
+index e6695a8c0..bc9121881 100644
+--- a/app/src/main/res/values-pl/strings.xml
++++ b/app/src/main/res/values-pl/strings.xml
+@@ -1403,6 +1403,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Wszystkie kraje (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Kraje planu Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Darmowe kraje (%1$d)</string>
+     <string name="country_filter_countries_list_header">Kraje (%1$d)</string>
+     <string name="country_filter_cities_list_header">Miasta (%1$d)</string>
+     <string name="country_filter_states_list_header">Stany (%1$d)</string>
+diff --git a/app/src/main/res/values-pt-rBR/strings.xml b/app/src/main/res/values-pt-rBR/strings.xml
+index 3a7ceee48..30a1d204a 100644
+--- a/app/src/main/res/values-pt-rBR/strings.xml
++++ b/app/src/main/res/values-pt-rBR/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Todos os países (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Mais países (%1$d)</string>
++    <string name="country_filter_free_list_header">Países gratuitos (%1$d)</string>
+     <string name="country_filter_countries_list_header">Países (%1$d)</string>
+     <string name="country_filter_cities_list_header">Cidades (%1$d)</string>
+     <string name="country_filter_states_list_header">Estados (%1$d)</string>
+diff --git a/app/src/main/res/values-pt-rPT/strings.xml b/app/src/main/res/values-pt-rPT/strings.xml
+index f11b32855..49320a19a 100644
+--- a/app/src/main/res/values-pt-rPT/strings.xml
++++ b/app/src/main/res/values-pt-rPT/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Todos os países (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Países Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Países gratuitos (%1$d)</string>
+     <string name="country_filter_countries_list_header">Países (%1$d)</string>
+     <string name="country_filter_cities_list_header">Cidades (%1$d)</string>
+     <string name="country_filter_states_list_header">Estados (%1$d)</string>
+diff --git a/app/src/main/res/values-ro/strings.xml b/app/src/main/res/values-ro/strings.xml
+index f5c834dd9..69701eaff 100644
+--- a/app/src/main/res/values-ro/strings.xml
++++ b/app/src/main/res/values-ro/strings.xml
+@@ -1363,6 +1363,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Toate țările (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Țări Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Țări gratuite (%1$d)</string>
+     <string name="country_filter_countries_list_header">Țări (%1$d)</string>
+     <string name="country_filter_cities_list_header">Orașe (%1$d)</string>
+     <string name="country_filter_states_list_header">Țări (%1$d)</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index 43b4da82a..52d87c158 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1403,6 +1403,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Все страны (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Страны Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Бесплатные страны (%1$d)</string>
+     <string name="country_filter_countries_list_header">Страны (%1$d)</string>
+     <string name="country_filter_cities_list_header">Города (%1$d)</string>
+     <string name="country_filter_states_list_header">Штаты (%1$d)</string>
+diff --git a/app/src/main/res/values-sk/strings.xml b/app/src/main/res/values-sk/strings.xml
+index f89b74a83..21767cac4 100644
+--- a/app/src/main/res/values-sk/strings.xml
++++ b/app/src/main/res/values-sk/strings.xml
+@@ -1403,6 +1403,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Všetky krajiny (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus krajiny (%1$d)</string>
++    <string name="country_filter_free_list_header">Bezplatné krajiny (%1$d)</string>
+     <string name="country_filter_countries_list_header">Krajiny (%1$d)</string>
+     <string name="country_filter_cities_list_header">Mestá (%1$d)</string>
+     <string name="country_filter_states_list_header">Štáty (%1$d)</string>
+diff --git a/app/src/main/res/values-sl/strings.xml b/app/src/main/res/values-sl/strings.xml
+index 0a0007f34..f914b9493 100644
+--- a/app/src/main/res/values-sl/strings.xml
++++ b/app/src/main/res/values-sl/strings.xml
+@@ -1403,6 +1403,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Vse države (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus države (%1$d)</string>
++    <string name="country_filter_free_list_header">Brezplačne države (%1$d)</string>
+     <string name="country_filter_countries_list_header">Države (%1$d)</string>
+     <string name="country_filter_cities_list_header">Mesta (%1$d)</string>
+     <string name="country_filter_states_list_header">Države (%1$d)</string>
+diff --git a/app/src/main/res/values-sv-rSE/strings.xml b/app/src/main/res/values-sv-rSE/strings.xml
+index df8beb6f3..f3c6b6230 100644
+--- a/app/src/main/res/values-sv-rSE/strings.xml
++++ b/app/src/main/res/values-sv-rSE/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Alla länder (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus-länder (%1$d)</string>
++    <string name="country_filter_free_list_header">Gratisländer (%1$d)</string>
+     <string name="country_filter_countries_list_header">Länder (%1$d)</string>
+     <string name="country_filter_cities_list_header">Orter (%1$d)</string>
+     <string name="country_filter_states_list_header">Delstater (%1$d)</string>
+diff --git a/app/src/main/res/values-sw/strings.xml b/app/src/main/res/values-sw/strings.xml
+index 36ef8015b..00fc7613d 100644
+--- a/app/src/main/res/values-sw/strings.xml
++++ b/app/src/main/res/values-sw/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">All countries (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus countries (%1$d)</string>
++    <string name="country_filter_free_list_header">Nchi zisizolipiwa (%1$d)</string>
+     <string name="country_filter_countries_list_header">Countries (%1$d)</string>
+     <string name="country_filter_cities_list_header">Cities (%1$d)</string>
+     <string name="country_filter_states_list_header">States (%1$d)</string>
+diff --git a/app/src/main/res/values-th/strings.xml b/app/src/main/res/values-th/strings.xml
+index ed3d3b4f8..e8476bc78 100644
+--- a/app/src/main/res/values-th/strings.xml
++++ b/app/src/main/res/values-th/strings.xml
+@@ -1283,6 +1283,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">ทุกประเทศ (%1$d)</string>
+     <string name="country_filter_all_list_header_free">ประเทศ Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">ประเทศฟรี (%1$d)</string>
+     <string name="country_filter_countries_list_header">ประเทศ (%1$d)</string>
+     <string name="country_filter_cities_list_header">เมือง (%1$d)</string>
+     <string name="country_filter_states_list_header">รัฐ (%1$d)</string>
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index 2ec19f12a..b3e1dfe37 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Tüm ülkeler (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus ülkeleri (%1$d)</string>
++    <string name="country_filter_free_list_header">Ücretsiz ülkeler (%1$d)</string>
+     <string name="country_filter_countries_list_header">Ülkeler (%1$d)</string>
+     <string name="country_filter_cities_list_header">İller (%1$d)</string>
+     <string name="country_filter_states_list_header">Eyaletler (%1$d)</string>
+diff --git a/app/src/main/res/values-uk/strings.xml b/app/src/main/res/values-uk/strings.xml
+index 0e5a91331..d4845c99d 100644
+--- a/app/src/main/res/values-uk/strings.xml
++++ b/app/src/main/res/values-uk/strings.xml
+@@ -1403,6 +1403,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Всі країни (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Країни Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Безкоштовні країни (%1$d)</string>
+     <string name="country_filter_countries_list_header">Країни (%1$d)</string>
+     <string name="country_filter_cities_list_header">Міста (%1$d)</string>
+     <string name="country_filter_states_list_header">Штати (%1$d)</string>
+diff --git a/app/src/main/res/values-ur/strings.xml b/app/src/main/res/values-ur/strings.xml
+index a7f9eddaa..83f848bbf 100644
+--- a/app/src/main/res/values-ur/strings.xml
++++ b/app/src/main/res/values-ur/strings.xml
+@@ -1323,6 +1323,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">All countries (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus countries (%1$d)</string>
++    <string name="country_filter_free_list_header">مفت ممالک (%1$d)</string>
+     <string name="country_filter_countries_list_header">Countries (%1$d)</string>
+     <string name="country_filter_cities_list_header">Cities (%1$d)</string>
+     <string name="country_filter_states_list_header">States (%1$d)</string>
+diff --git a/app/src/main/res/values-vi/strings.xml b/app/src/main/res/values-vi/strings.xml
+index 07a3b4aa3..aa5d1d457 100644
+--- a/app/src/main/res/values-vi/strings.xml
++++ b/app/src/main/res/values-vi/strings.xml
+@@ -1283,6 +1283,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">Tất cả quốc gia (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Quốc gia Plus (%1$d)</string>
++    <string name="country_filter_free_list_header">Quốc gia miễn phí (%1$d)</string>
+     <string name="country_filter_countries_list_header">Quốc gia (%1$d)</string>
+     <string name="country_filter_cities_list_header">Thành phố (%1$d)</string>
+     <string name="country_filter_states_list_header">Bang (%1$d)</string>
+diff --git a/app/src/main/res/values-yo/strings.xml b/app/src/main/res/values-yo/strings.xml
+index e45fb98ae..6f9711240 100644
+--- a/app/src/main/res/values-yo/strings.xml
++++ b/app/src/main/res/values-yo/strings.xml
+@@ -1283,6 +1283,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">All countries (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus countries (%1$d)</string>
++    <string name="country_filter_free_list_header">Àwọn orílẹ̀-èdè ọ̀fẹ́ (%1$d)</string>
+     <string name="country_filter_countries_list_header">Countries (%1$d)</string>
+     <string name="country_filter_cities_list_header">Cities (%1$d)</string>
+     <string name="country_filter_states_list_header">States (%1$d)</string>
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index f5132a79f..4f88ff077 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -1283,6 +1283,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">全部地域（%1$d）</string>
+     <string name="country_filter_all_list_header_free">添加地域（%1$d）</string>
++    <string name="country_filter_free_list_header">免费国家（%1$d）</string>
+     <string name="country_filter_countries_list_header">地域（%1$d）</string>
+     <string name="country_filter_cities_list_header">城市（%1$d）</string>
+     <string name="country_filter_states_list_header">州（%1$d）</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index de8361110..e0d4d944f 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1283,6 +1283,7 @@
+     <string name="country_filter_tor">洋蔥路由器</string>
+     <string name="country_filter_all_list_header">全部國家 (%1$d)</string>
+     <string name="country_filter_all_list_header_free">增加部國家 (%1$d)</string>
++    <string name="country_filter_free_list_header">免費國家（%1$d）</string>
+     <string name="country_filter_countries_list_header">國家 (%1$d)</string>
+     <string name="country_filter_cities_list_header">城市 (%1$d)</string>
+     <string name="country_filter_states_list_header">州 (%1$d)</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 594578f3e..52b433890 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1366,6 +1366,7 @@
+     <string name="country_filter_tor">Tor</string>
+     <string name="country_filter_all_list_header">All countries (%1$d)</string>
+     <string name="country_filter_all_list_header_free">Plus countries (%1$d)</string>
++    <string name="country_filter_free_list_header">Free countries (%1$d)</string>
+     <string name="country_filter_countries_list_header">Countries (%1$d)</string>
+     <string name="country_filter_cities_list_header">Cities (%1$d)</string>
+     <string name="country_filter_states_list_header">States (%1$d)</string>
+diff --git a/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt b/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt
+index b237e39af..36b34a43c 100644
+--- a/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt
++++ b/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt
+@@ -21,6 +21,7 @@ package com.protonvpn.app.redesign.countries
+ 
+ import androidx.lifecycle.SavedStateHandle
+ import com.protonvpn.android.auth.usecase.CurrentUser
++import com.protonvpn.android.R
+ import com.protonvpn.android.models.vpn.ConnectionParams
+ import com.protonvpn.android.redesign.CityStateId
+ import com.protonvpn.android.redesign.CountryId
+@@ -166,6 +167,54 @@ class CountriesViewModelTests {
+         }
+     }
+ 
++    @Test
++    fun freeUserSeesFreeAndPlusCountrySections() = runTest {
++        currentUserProvider.vpnUser = TestUser.freeUser.vpnUser
++        val viewModel = countriesViewModelInjector.getViewModel()
++        serverManager.setServers(
++            listOf(
++                createServer(exitCountry = "US", tier = 0),
++                createServer(exitCountry = "JP", tier = 2),
++            ),
++            null,
++        )
++        viewModel.localeFlow.value = localePl
++
++        val state = viewModel.stateFlow.filterNotNull().first()
++        val headers = state.items.filterIsInstance<ServerGroupUiItem.Header>()
++        val banner = state.items.filterIsInstance<ServerGroupUiItem.Banner>().single()
++        val countries = state.items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
++
++        assertEquals(listOf(R.string.country_filter_free_list_header, R.string.country_filter_all_list_header_free), headers.map { it.labelRes })
++        assertEquals(ServerGroupUiItem.BannerType.Countries, banner.type)
++        assertEquals(listOf("US", "JP"), countries.map { (it.data as ServerGroupItemData.Country).countryId.countryCode })
++        assertEquals(listOf(true, false), countries.map { it.available })
++    }
++
++    @Test
++    fun plusUserSeesBothSectionsWithoutUpsellBanner() = runTest {
++        currentUserProvider.vpnUser = TestUser.plusUser.vpnUser
++        val viewModel = countriesViewModelInjector.getViewModel()
++        serverManager.setServers(
++            listOf(
++                createServer(exitCountry = "US", tier = 0),
++                createServer(exitCountry = "JP", tier = 2),
++            ),
++            null,
++        )
++        viewModel.localeFlow.value = localePl
++
++        val state = viewModel.stateFlow.filterNotNull().first()
++        val headers = state.items.filterIsInstance<ServerGroupUiItem.Header>()
++        val banners = state.items.filterIsInstance<ServerGroupUiItem.Banner>()
++        val countries = state.items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
++            .filter { (it.data as ServerGroupItemData.Country).countryId.countryCode != "" }
++
++        assertEquals(listOf(R.string.country_filter_free_list_header, R.string.country_filter_all_list_header_free), headers.map { it.labelRes })
++        assertTrue(banners.isEmpty())
++        assertEquals(listOf(true, true), countries.map { it.available })
++    }
++
+     @Test
+     fun connectTest() = runTest {
+         var connectCalled = false
+@@ -425,19 +474,17 @@ class CountriesViewModelTests {
+         expectedBanner : ServerGroupUiItem.BannerType? = null,
+         countriesAvailable: Boolean = true,
+     ) {
+-        val itemsQueue = ArrayDeque(items)
+-        val header = itemsQueue.pop() as ServerGroupUiItem.Header
+-        if (expectedBanner != null) {
+-            val banner = itemsQueue.pop() as ServerGroupUiItem.Banner
+-            assertEquals(expectedBanner, banner.type)
+-        }
+-        val countries = itemsQueue.toList() as List<ServerGroupUiItem.ServerGroup>
++        val headers = items.filterIsInstance<ServerGroupUiItem.Header>()
++        val banners = items.filterIsInstance<ServerGroupUiItem.Banner>()
++        val countries = items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
++        val countryIds = countries.mapNotNull { (it.data as? ServerGroupItemData.Country)?.countryId }
+ 
+         assertEquals(expectedFilter, selectedFilter)
+-        assertEquals(expectedCountries.size, header.count) // Header shouldn't be included
++        assertEquals(expectedCountries.size, headers.sumOf { it.count })
++        assertEquals(expectedBanner, banners.singleOrNull()?.type)
+         assertEquals(
+             (if (shouldHaveFastest) listOf(CountryId.fastest) else emptyList()) + expectedCountries.map { CountryId(it) },
+-            countries.map { it.data.countryId }
++            countryIds
+         )
+         assertEquals(shouldHaveFastest, countries.any { it.data.countryId == CountryId.fastest })
+         assertEquals(expectedFilterButtons, filterButtons.map { it.filter })
