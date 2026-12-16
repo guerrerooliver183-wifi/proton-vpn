@@ -188,11 +188,97 @@ index b2ed88bd1..983cc99b0 100644
          hasStates = hasStates,
          textMatch = match,
      )
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/DefaultConnectionViewStateFlow.kt b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/DefaultConnectionViewStateFlow.kt
+index 748a1f167..41e93a087 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/DefaultConnectionViewStateFlow.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/DefaultConnectionViewStateFlow.kt
+@@ -32,15 +32,12 @@ import com.protonvpn.android.redesign.vpn.ui.ConnectIntentViewState
+ import com.protonvpn.android.redesign.vpn.ui.GetConnectIntentViewState
+ import com.protonvpn.android.servers.ServerManager2
+ import com.protonvpn.android.settings.data.EffectiveCurrentUserSettings
+-import com.protonvpn.android.utils.Constants
+ import com.protonvpn.android.utils.flatMapLatestNotNull
+ import com.protonvpn.android.vpn.ProtocolSelection
+ import dagger.Reusable
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.FlowCollector
+ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.filterNotNull
+-import kotlinx.coroutines.flow.flowOf
+ import javax.inject.Inject
+ import me.proton.core.presentation.R as CoreR
+ 
+@@ -110,33 +107,21 @@ class DefaultConnectionViewStateFlow @Inject constructor(
+     ) { vpnUser, settingsProtocol, smartProtocols ->
+         vpnUser?.let { user -> Triple(user, settingsProtocol, smartProtocols) }
+     }.flatMapLatestNotNull { (vpnUser, settingsProtocol, smartProtocols) ->
+-        if (vpnUser.isFreeUser) {
++        combine(
++            serverManager.serverListVersion,
++            recentsManager.getRecentsList(),
++            observeDefaultConnection(vpnUser),
++            getSmartProtocols.observe(),
++        ) { _, recents, defaultConnection, smartProtocols ->
+             val recentsViewState = createRecentsViewState(
+-                recents = emptyList(),
++                recents = recents,
+                 vpnUser = vpnUser,
+-                defaultConnection = Constants.DEFAULT_CONNECTION,
++                defaultConnection = defaultConnection,
+                 settingsProtocol = settingsProtocol,
+                 smartProtocols = smartProtocols,
+             )
+ 
+-            flowOf(DefaultConnectionViewState(recents = recentsViewState)).filterNotNull()
+-        } else {
+-            combine(
+-                serverManager.serverListVersion,
+-                recentsManager.getRecentsList(),
+-                observeDefaultConnection(vpnUser),
+-                getSmartProtocols.observe(),
+-            ) { _, recents, defaultConnection, smartProtocols ->
+-                val recentsViewState = createRecentsViewState(
+-                    recents = recents,
+-                    vpnUser = vpnUser,
+-                    defaultConnection = defaultConnection,
+-                    settingsProtocol = settingsProtocol,
+-                    smartProtocols = smartProtocols,
+-                )
+-
+-                DefaultConnectionViewState(recents = recentsViewState)
+-            }
++            DefaultConnectionViewState(recents = recentsViewState)
+         }
+     }
+ 
+@@ -203,12 +188,16 @@ class DefaultConnectionViewStateFlow @Inject constructor(
+         vpnUser: VpnUser?,
+         settingsProtocol: ProtocolSelection,
+         smartProtocols: SmartProtocols,
+-    ): Boolean = getIntentAvailability(
+-        connectIntent = connectIntent,
+-        vpnUser = vpnUser,
+-        settingsProtocol = settingsProtocol,
+-        smartProtocols = smartProtocols,
+-    ) != ConnectIntentAvailability.NO_SERVERS
++    ): Boolean {
++        val availability = getIntentAvailability(
++            connectIntent = connectIntent,
++            vpnUser = vpnUser,
++            settingsProtocol = settingsProtocol,
++            smartProtocols = smartProtocols,
++        )
++        return availability != ConnectIntentAvailability.NO_SERVERS &&
++            (vpnUser?.isFreeUser != true || availability != ConnectIntentAvailability.UNAVAILABLE_PLAN)
++    }
+ 
+     private suspend fun mapToRecentItemViewState(
+         recentConnection: RecentConnection,
 diff --git a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/GetQuickConnectIntent.kt b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/GetQuickConnectIntent.kt
-index fc2c7a542..ea4188e1b 100644
+index fc2c7a542..32e7553b9 100644
 --- a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/GetQuickConnectIntent.kt
 +++ b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/GetQuickConnectIntent.kt
-@@ -41,13 +41,25 @@ class GetQuickConnectIntent @Inject constructor(
+@@ -41,7 +41,7 @@ class GetQuickConnectIntent @Inject constructor(
      suspend operator fun invoke(): ConnectIntent {
          val vpnUser = currentUser.vpnUser()
  
@@ -201,24 +287,180 @@ index fc2c7a542..ea4188e1b 100644
              return ConnectIntent.Default
          }
  
-         val protocolSelection = userSettings.protocol.first()
-         val smartProtocols = getSmartProtocols()
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/ObserveDefaultConnection.kt b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/ObserveDefaultConnection.kt
+index 7521a800e..6b7848bbc 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/ObserveDefaultConnection.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/recents/usecases/ObserveDefaultConnection.kt
+@@ -94,11 +94,13 @@ class ObserveDefaultConnection @Inject constructor(
+                     )
  
-+        if (vpnUser.isFreeUser) {
-+            val lastConnectIntent = recentsManager.getMostRecentConnection().first()?.connectIntent
-+            return lastConnectIntent?.takeIf { quickConnectIntent ->
-+                getIntentAvailability(
-+                    connectIntent = quickConnectIntent,
-+                    vpnUser = vpnUser,
-+                    settingsProtocol = protocolSelection,
-+                    smartProtocols = smartProtocols,
-+                ) == ConnectIntentAvailability.ONLINE
-+            } ?: ConnectIntent.Default
-+        }
+                     when (intentAvailability) {
+-                        ConnectIntentAvailability.UNAVAILABLE_PLAN,
+                         ConnectIntentAvailability.UNAVAILABLE_PROTOCOL,
+                         ConnectIntentAvailability.AVAILABLE_OFFLINE,
+                         ConnectIntentAvailability.ONLINE -> currentDefaultConnection
+ 
++                        ConnectIntentAvailability.UNAVAILABLE_PLAN ->
++                            if (vpnUser.isFreeUser) null else currentDefaultConnection
 +
-         return when (val defaultConnection = observeDefaultConnection(vpnUser).first()) {
-             DefaultConnection.LastConnection -> recentsManager.getMostRecentConnection().first()?.connectIntent
-             DefaultConnection.FastestConnection -> ConnectIntent.Fastest
+                         ConnectIntentAvailability.EXCLUDED,
+                         ConnectIntentAvailability.NO_SERVERS -> null
+                     }
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SettingsViewModel.kt b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SettingsViewModel.kt
+index dfe7be26f..9d56ea280 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SettingsViewModel.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SettingsViewModel.kt
+@@ -468,21 +468,17 @@ class SettingsViewModel @Inject constructor(
+             val currentModeAppNames =
+                 installedAppsProvider.getNamesOfInstalledApps(settings.splitTunneling.currentModeApps())
+ 
+-            val defaultConnectionSetting = if (isFree) {
+-                null
+-            } else {
+-                val defaultRecent =
+-                    defaultConnection.getRecentIdOrNull()?.let { recentsManager.getRecentById(it) }
+-                val recent = defaultRecent?.let { getConnectIntentViewState.forRecent(it, false) }
+-                SettingViewState.DefaultConnectionSettingState(
+-                    predefinedTitle = when (defaultConnection) {
+-                        DefaultConnection.LastConnection -> R.string.settings_last_connection_title
+-                        DefaultConnection.FastestConnection -> R.string.fastest_country
+-                        else -> null
+-                    },
+-                    recentLabel = recent?.primaryLabel,
+-                )
+-            }
++            val defaultRecent =
++                defaultConnection.getRecentIdOrNull()?.let { recentsManager.getRecentById(it) }
++            val recent = defaultRecent?.let { getConnectIntentViewState.forRecent(it, isFree) }
++            val defaultConnectionSetting = SettingViewState.DefaultConnectionSettingState(
++                predefinedTitle = when (defaultConnection) {
++                    DefaultConnection.LastConnection -> R.string.settings_last_connection_title
++                    DefaultConnection.FastestConnection -> R.string.fastest_country
++                    else -> null
++                },
++                recentLabel = recent?.primaryLabel,
++            )
+             SettingsViewState(
+                 profileOverrideInfo = profileOverrideInfo,
+                 netShield = netShieldSetting,
+@@ -534,8 +530,8 @@ class SettingsViewModel @Inject constructor(
+                     isFreeUser = isFree,
+                     defaultConnectionPreferences = SettingViewState.ConnectionPreferencesState.DefaultConnectionPreferences(
+                         defaultConnection = defaultConnection,
+-                        connectIntentPrimaryLabel = defaultConnectionSetting?.recentLabel,
+-                        predefinedTitle = defaultConnectionSetting?.predefinedTitle,
++                        connectIntentPrimaryLabel = defaultConnectionSetting.recentLabel,
++                        predefinedTitle = defaultConnectionSetting.predefinedTitle,
+                     ),
+                     excludeLocationsPreferences = excludedLocationPreferences,
+                 ),
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SubSettings.kt b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SubSettings.kt
+index 45b9679f6..6a9525171 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SubSettings.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SubSettings.kt
+@@ -405,9 +405,6 @@ fun SubSettingsRoute(
+                         onDefaultConnectionClick = {
+                             onNavigateToSubSetting(SubSettingsScreen.Type.DefaultConnection)
+                         },
+-                        onDefaultConnectionRestricted = {
+-                            upgradeDialogLauncher.launch(context, UpgradeSource.DEFAULT_CONNECTION, UpgradeTrigger.SETTINGS)
+-                        },
+                         onExcludeLocationClick = {
+                             onNavigateToSubSetting(SubSettingsScreen.Type.ExcludedLocations)
+                         },
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesFreeContent.kt b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesFreeContent.kt
+index 40df60df2..b57a6432c 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesFreeContent.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesFreeContent.kt
+@@ -43,6 +43,7 @@ import me.proton.core.compose.theme.ProtonTheme
+ 
+ @Composable
+ fun ConnectionPreferencesFreeContent(
++    defaultConnectionSummary: String,
+     onDefaultConnectionClick: () -> Unit,
+     onExcludeLocationClick: () -> Unit,
+     modifier: Modifier = Modifier,
+@@ -52,8 +53,9 @@ fun ConnectionPreferencesFreeContent(
+             ConnectionPreferencesUpsellSection(
+                 modifier = Modifier.fillMaxWidth(),
+                 titleText = stringResource(id = R.string.settings_default_connection_title),
+-                subtitleText = stringResource(id = R.string.fastest_free_server),
++                subtitleText = defaultConnectionSummary,
+                 onClick = onDefaultConnectionClick,
++                showPlusBadge = false,
+             )
+         }
+ 
+@@ -74,6 +76,7 @@ private fun ConnectionPreferencesUpsellSection(
+     subtitleText: String,
+     onClick: () -> Unit,
+     modifier: Modifier = Modifier,
++    showPlusBadge: Boolean = true,
+ ) {
+     Row(
+         modifier = modifier
+@@ -98,10 +101,12 @@ private fun ConnectionPreferencesUpsellSection(
+             )
+         }
+ 
+-        Image(
+-            painter = painterResource(id = R.drawable.vpn_plus_badge),
+-            contentDescription = null,
+-        )
++        if (showPlusBadge) {
++            Image(
++                painter = painterResource(id = R.drawable.vpn_plus_badge),
++                contentDescription = null,
++            )
++        }
+     }
+ }
+ 
+@@ -113,6 +118,7 @@ private fun ConnectionPreferencesFreeContentPreview(
+ ) {
+     ProtonVpnPreview(isDark = isDark) {
+         ConnectionPreferencesFreeContent(
++            defaultConnectionSummary = stringResource(id = R.string.fastest_free_server),
+             onDefaultConnectionClick = {},
+             onExcludeLocationClick = {},
+         )
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesSetting.kt b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesSetting.kt
+index f0fa59945..f35af8d08 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesSetting.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesSetting.kt
+@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.res.stringResource
+ import com.protonvpn.android.R
++import com.protonvpn.android.redesign.vpn.ui.label
+ import com.protonvpn.android.redesign.settings.ui.SettingsViewModel.SettingViewState
+ import com.protonvpn.android.redesign.settings.ui.SubSettingWithLazyContent
+ import com.protonvpn.android.redesign.settings.ui.excludedlocations.ExcludedLocationsViewModel.ExcludedLocationUiItem
+@@ -34,7 +35,6 @@ fun ConnectionPreferencesSetting(
+     state: SettingViewState.ConnectionPreferencesState,
+     onClose: () -> Unit,
+     onDefaultConnectionClick: () -> Unit,
+-    onDefaultConnectionRestricted: () -> Unit,
+     onExcludeLocationClick: () -> Unit,
+     onExcludedLocationsRestricted: () -> Unit,
+     onDeleteExcludedLocationClick: (ExcludedLocationUiItem.Location) -> Unit,
+@@ -49,9 +49,15 @@ fun ConnectionPreferencesSetting(
+         snackbarHostState = snackbarHostState,
+     ) {
+         if (state.isFreeUser) {
++            val defaultConnectionPreferences = state.defaultConnectionPreferences
++            val defaultConnectionSummary = defaultConnectionPreferences.predefinedTitle?.let { title ->
++                stringResource(id = title)
++            } ?: defaultConnectionPreferences.connectIntentPrimaryLabel?.label()
++                ?: stringResource(id = R.string.fastest_free_server)
+             ConnectionPreferencesFreeContent(
++                defaultConnectionSummary = defaultConnectionSummary,
+                 modifier = Modifier.fillMaxWidth(),
+-                onDefaultConnectionClick = onDefaultConnectionRestricted,
++                onDefaultConnectionClick = onDefaultConnectionClick,
+                 onExcludeLocationClick = onExcludedLocationsRestricted,
+             )
+         } else {
 diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
 index 27f498ff0..6602881ba 100644
 --- a/app/src/main/res/values-ar/strings.xml
@@ -1028,17 +1270,18 @@ index 9d2570fc5..84bcad1b9 100644
          )
      }
 diff --git a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/GetQuickConnectIntentTests.kt b/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/GetQuickConnectIntentTests.kt
-index 9c783c8cc..6c41ec497 100644
+index 9c783c8cc..7a12af7b6 100644
 --- a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/GetQuickConnectIntentTests.kt
 +++ b/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/GetQuickConnectIntentTests.kt
-@@ -125,6 +125,52 @@ class GetQuickConnectIntentTests {
+@@ -125,6 +125,90 @@ class GetQuickConnectIntentTests {
          assertEquals(expectedQuickConnectIntent, quickConnectIntent)
      }
  
 +    @Test
-+    fun `GIVEN free VPN user with available recent WHEN getting quick connect intent THEN returns recent intent`() = testScope.runTest {
++    fun `GIVEN free VPN user with LastConnection selected WHEN getting quick connect intent THEN returns available last intent`() = testScope.runTest {
 +        testUserProvider.vpnUser = freeUser
 +        val recentIntent = createConnectIntentFastestInCountry()
++        coEvery { mockObserveDefaultConnection(freeUser) } returns flowOf(DefaultConnection.LastConnection)
 +        mostRecentConnectionFlow.value = RecentConnection.UnnamedRecent(
 +            id = 1L,
 +            isPinned = false,
@@ -1059,14 +1302,17 @@ index 9c783c8cc..6c41ec497 100644
 +    }
 +
 +    @Test
-+    fun `GIVEN free VPN user with unavailable recent WHEN getting quick connect intent THEN returns Fastest`() = testScope.runTest {
++    fun `GIVEN free VPN user with Recent selected but Plus-only WHEN getting quick connect intent THEN returns fallback`() = testScope.runTest {
 +        testUserProvider.vpnUser = freeUser
++        val recentId = 1L
 +        val recentIntent = createConnectIntentFastestInCountry()
-+        mostRecentConnectionFlow.value = RecentConnection.UnnamedRecent(
-+            id = 1L,
++        val recent = RecentConnection.UnnamedRecent(
++            id = recentId,
 +            isPinned = false,
 +            connectIntent = recentIntent,
 +        )
++        coEvery { mockObserveDefaultConnection(freeUser) } returns flowOf(DefaultConnection.Recent(recentId))
++        coEvery { mockRecentsManager.getRecentById(recentId) } returns recent
 +        coEvery {
 +            mockGetIntentAvailability(
 +                connectIntent = recentIntent,
@@ -1075,12 +1321,87 @@ index 9c783c8cc..6c41ec497 100644
 +                smartProtocols = any(),
 +            )
 +        } returns ConnectIntentAvailability.UNAVAILABLE_PLAN
++        val expectedFallback = createConnectIntentFastest()
++        coEvery {
++            mockGetDefaultConnectIntent(
++                vpnUser = freeUser,
++                protocolSelection = settingsFlow.value.protocol,
++                smartProtocols = any(),
++            )
++        } returns expectedFallback
 +
 +        val quickConnectIntent = getQuickConnectIntent()
 +
-+        assertEquals(createConnectIntentFastest(), quickConnectIntent)
++        assertEquals(expectedFallback, quickConnectIntent)
++    }
++
++    @Test
++    fun `GIVEN free VPN user with a selectable Recent WHEN getting quick connect intent THEN returns its intent`() = testScope.runTest {
++        testUserProvider.vpnUser = freeUser
++        val recentId = 2L
++        val recentIntent = createConnectIntentFastestInCountry()
++        val recent = RecentConnection.UnnamedRecent(
++            id = recentId,
++            isPinned = false,
++            connectIntent = recentIntent,
++        )
++        coEvery { mockObserveDefaultConnection(freeUser) } returns flowOf(DefaultConnection.Recent(recentId))
++        coEvery { mockRecentsManager.getRecentById(recentId) } returns recent
++        coEvery {
++            mockGetIntentAvailability(
++                connectIntent = recentIntent,
++                vpnUser = freeUser,
++                settingsProtocol = settingsFlow.value.protocol,
++                smartProtocols = any(),
++            )
++        } returns ConnectIntentAvailability.ONLINE
++
++        val quickConnectIntent = getQuickConnectIntent()
++
++        assertEquals(recentIntent, quickConnectIntent)
 +    }
 +
      @Test
      fun `GIVEN paid VPN user AND default connection is available WHEN getting quick connect intent THEN return saved default connect intent`() = testScope.runTest {
          val recentId = 1L
+diff --git a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/ObserveDefaultConnectionTests.kt b/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/ObserveDefaultConnectionTests.kt
+index 83977d6bb..0b7ca7086 100644
+--- a/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/ObserveDefaultConnectionTests.kt
++++ b/app/src/test/java/com/protonvpn/app/redesign/recents/usecases/ObserveDefaultConnectionTests.kt
+@@ -294,4 +294,36 @@ class ObserveDefaultConnectionTests {
+         }
+     }
+ 
++    @Test
++    fun `GIVEN free user has a Plus-only Recent selected WHEN observing default connection THEN emits Free fallback`() = testScope.runTest {
++        val freeVpnUser = TestUser.freeUser.vpnUser
++        currentUserProvider.vpnUser = freeVpnUser
++        val recentId = 7L
++        val recentConnection = RecentConnection.UnnamedRecent(
++            id = recentId,
++            isPinned = false,
++            connectIntent = createConnectIntentFastestInCountry(),
++        )
++        val currentDefaultConnectionEntity = DefaultConnectionEntity(
++            userId = freeVpnUser.userId.id,
++            recentId = recentId,
++            connectionType = ConnectionType.RECENT,
++        )
++        coEvery { mockServerManager2.hasAnyCountryFlow } returns flowOf(true)
++        coEvery { mockDefaultConnectionDao.getDefaultConnectionFlow(freeVpnUser.userId) } returns flowOf(currentDefaultConnectionEntity)
++        coEvery { mockRecentsDao.getById(recentId) } returns recentConnection
++        coEvery {
++            mockGetIntentAvailability(
++                connectIntent = recentConnection.connectIntent,
++                vpnUser = freeVpnUser,
++                settingsProtocol = effectiveCurrentUserSettings.protocol.first(),
++                smartProtocols = any(),
++            )
++        } returns ConnectIntentAvailability.UNAVAILABLE_PLAN
++
++        observeDefaultConnection(freeVpnUser).test {
++            assertEquals(DefaultConnection.FastestConnection, awaitItem())
++        }
++    }
++
+ }
