@@ -1,8 +1,8 @@
 diff --git a/app/src/main/java/com/protonvpn/android/redesign/countries/ui/CountriesViewModel.kt b/app/src/main/java/com/protonvpn/android/redesign/countries/ui/CountriesViewModel.kt
-index 479cde329..03be42c69 100644
+index 479cde329..627e38631 100644
 --- a/app/src/main/java/com/protonvpn/android/redesign/countries/ui/CountriesViewModel.kt
 +++ b/app/src/main/java/com/protonvpn/android/redesign/countries/ui/CountriesViewModel.kt
-@@ -66,23 +66,41 @@ class CountriesViewModel @Inject constructor(
+@@ -66,23 +66,49 @@ class CountriesViewModel @Inject constructor(
          currentConnection: ActiveConnection?,
      ): Flow<ServerGroupsMainScreenState> =
          savedStateFlow.flatMapLatest { savedState ->
@@ -32,18 +32,26 @@ index 479cde329..03be42c69 100644
 +                val uiItems = if (filterType == ServerFilterType.All) {
 +                    val freeCountries = connectableCountries.filter { it.data.tier == VpnUser.FREE_TIER }
 +                    val plusCountries = connectableCountries.filter { it.data.tier > VpnUser.FREE_TIER }
-+                    buildList {
-+                        if (freeCountries.isNotEmpty()) {
-+                            add(ServerGroupUiItem.Header(R.string.country_filter_free_list_header, freeCountries.size, null))
-+                            addAll(freeCountries)
++                    if (isFreeUser) {
++                        buildList {
++                            if (freeCountries.isNotEmpty()) {
++                                add(ServerGroupUiItem.Header(R.string.country_filter_free_list_header, freeCountries.size, null))
++                                addAll(freeCountries)
++                            }
++                            if (plusCountries.isNotEmpty()) {
++                                add(ServerGroupUiItem.Banner(ServerGroupUiItem.BannerType.Countries))
++                                add(ServerGroupUiItem.Header(R.string.country_filter_all_list_header_free, plusCountries.size, null))
++                                addAll(plusCountries)
++                            }
 +                        }
-+                        if (isFreeUser && plusCountries.isNotEmpty())
-+                            add(ServerGroupUiItem.Banner(ServerGroupUiItem.BannerType.Countries))
-+                        if (plusCountries.isNotEmpty()) {
-+                            add(ServerGroupUiItem.Header(R.string.country_filter_all_list_header_free, plusCountries.size, null))
-+                            if (!isFreeUser && countries.size > 1)
-+                                add(fastestCountryItem(filterType).toState(userTier, filterType, currentConnection))
-+                            addAll(plusCountries)
++                    } else {
++                        buildList {
++                            if (connectableCountries.isNotEmpty()) {
++                                add(ServerGroupUiItem.Header(R.string.country_filter_all_list_header_free, connectableCountries.size, null))
++                                if (connectableCountries.size > 1)
++                                    add(fastestCountryItem(filterType).toState(userTier, filterType, currentConnection))
++                                addAll(connectableCountries)
++                            }
 +                        }
 +                    }
 +                } else {
@@ -685,7 +693,7 @@ index 594578f3e..52b433890 100644
      <string name="country_filter_cities_list_header">Cities (%1$d)</string>
      <string name="country_filter_states_list_header">States (%1$d)</string>
 diff --git a/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt b/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt
-index b237e39af..dff91f01f 100644
+index b237e39af..d9dcb74b4 100644
 --- a/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt
 +++ b/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt
 @@ -21,6 +21,7 @@ package com.protonvpn.app.redesign.countries
@@ -712,7 +720,7 @@ index b237e39af..dff91f01f 100644
  import java.util.Locale
  import javax.inject.Inject
  
-@@ -166,6 +167,54 @@ class CountriesViewModelTests {
+@@ -166,6 +167,57 @@ class CountriesViewModelTests {
          }
      }
  
@@ -741,7 +749,7 @@ index b237e39af..dff91f01f 100644
 +    }
 +
 +    @Test
-+    fun plusUserSeesBothSectionsWithoutUpsellBanner() = runTest {
++    fun premiumUserSeesAllCountriesInOnePlusSection() = runTest {
 +        currentUserProvider.vpnUser = TestUser.plusUser.vpnUser
 +        val viewModel = countriesViewModelInjector.getViewModel()
 +        serverManager.setServers(
@@ -757,21 +765,60 @@ index b237e39af..dff91f01f 100644
 +        val headers = state.items.filterIsInstance<ServerGroupUiItem.Header>()
 +        val banners = state.items.filterIsInstance<ServerGroupUiItem.Banner>()
 +        val countries = state.items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
-+            .filter { (it.data as ServerGroupItemData.Country).countryId.countryCode != "" }
++        val countryIds = countries.mapNotNull { (it.data as? ServerGroupItemData.Country)?.countryId }
 +
-+        assertEquals(listOf(R.string.country_filter_free_list_header, R.string.country_filter_all_list_header_free), headers.map { it.labelRes })
++        assertEquals(listOf(R.string.country_filter_all_list_header_free), headers.map { it.labelRes })
++        assertEquals(listOf(2), headers.map { it.count })
 +        assertTrue(banners.isEmpty())
-+        assertEquals(listOf(true, true), countries.map { it.available })
++        assertEquals(listOf("JP", "US"), countryIds.filterNot { it.isFastest }.map { it.countryCode })
++        assertTrue(countries.any { it.data.countryId == CountryId.fastest })
++        assertTrue(countries.all { it.available })
 +    }
 +
      @Test
      fun connectTest() = runTest {
          var connectCalled = false
-@@ -255,21 +304,50 @@ class CountriesViewModelTests {
+@@ -255,21 +307,86 @@ class CountriesViewModelTests {
      }
  
      @Test
 -    fun freeUserCanOpenCountry() = runTest {
++    fun planChangeKeepsSelectedCountryAndFilter() = runTest {
++        currentUserProvider.vpnUser = TestUser.plusUser.vpnUser
++        val viewModel = countriesViewModelInjector.getViewModel(
++            savedStateHandle = SavedStateHandle(
++                mapOf(
++                    "country_list:main_screen_state" to ServerGroupsMainScreenSaveState(ServerFilterType.All),
++                    "country_list:sub_screen_state" to CitiesScreenSaveState(CountryId("PL"), ServerFilterType.All),
++                )
++            )
++        )
++        serverManager.setServers(
++            listOf(
++                createServer(exitCountry = "PL", city = "Warsaw", tier = 0),
++                createServer(exitCountry = "PL", city = "Cracow", tier = 2),
++            ),
++            null,
++        )
++        viewModel.localeFlow.value = localePl
++
++        val premiumCityState = viewModel.subScreenStateFlow.filterNotNull().first { state ->
++            state is CitiesScreenState && state.items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
++                .mapNotNull { (it.data as? ServerGroupItemData.City)?.name } == listOf("Cracow")
++        } as CitiesScreenState
++        assertEquals(CountryId("PL"), premiumCityState.countryId)
++
++        currentUserProvider.vpnUser = TestUser.freeUser.vpnUser
++        val freeCityState = viewModel.subScreenStateFlow.filterNotNull().first { state ->
++            state is CitiesScreenState && state.items.filterIsInstance<ServerGroupUiItem.ServerGroup>()
++                .mapNotNull { (it.data as? ServerGroupItemData.City)?.name } == listOf("Warsaw")
++        } as CitiesScreenState
++        assertEquals(CountryId("PL"), freeCityState.countryId)
++        assertEquals(ServerFilterType.All, freeCityState.selectedFilter)
++        assertEquals(ServerFilterType.All, viewModel.stateFlow.filterNotNull().first().selectedFilter)
++    }
++
++    @Test
 +    fun freeUserCanSelectFreeCountryAndCityServers() = runTest {
          currentUserProvider.vpnUser = TestUser.freeUser.vpnUser
 -        val viewModel = countriesViewModelInjector.getViewModel()
@@ -825,7 +872,7 @@ index b237e39af..dff91f01f 100644
      }
  
      @Test
-@@ -306,7 +384,7 @@ class CountriesViewModelTests {
+@@ -306,7 +423,7 @@ class CountriesViewModelTests {
      }
  
      @Test
@@ -834,7 +881,7 @@ index b237e39af..dff91f01f 100644
          serverManager.setServers(
              listOf(
                  createServer(exitCountry = "PL", tier = 0),
-@@ -317,11 +395,11 @@ class CountriesViewModelTests {
+@@ -317,11 +434,11 @@ class CountriesViewModelTests {
          viewModel.localeFlow.value = localePl
  
          val state = viewModel.stateFlow.filterNotNull().first()
@@ -848,7 +895,7 @@ index b237e39af..dff91f01f 100644
          serverManager.setServers(
              listOf(
                  createServer(exitCountry = "PL", tier = 0),
-@@ -332,13 +410,16 @@ class CountriesViewModelTests {
+@@ -332,13 +449,16 @@ class CountriesViewModelTests {
          viewModel.localeFlow.value = localePl
  
          val state = viewModel.stateFlow.filterNotNull().first()
@@ -868,7 +915,7 @@ index b237e39af..dff91f01f 100644
          serverManager.setServers(
              listOf(
                  createServer(exitCountry = "PL", tier = 0, isOnline = true),
-@@ -349,8 +430,28 @@ class CountriesViewModelTests {
+@@ -349,8 +469,28 @@ class CountriesViewModelTests {
          viewModel.localeFlow.value = localePl
  
          val state = viewModel.stateFlow.filterNotNull().first()
@@ -899,7 +946,7 @@ index b237e39af..dff91f01f 100644
      }
  
      @Test
-@@ -425,20 +526,15 @@ class CountriesViewModelTests {
+@@ -425,20 +565,15 @@ class CountriesViewModelTests {
          expectedBanner : ServerGroupUiItem.BannerType? = null,
          countriesAvailable: Boolean = true,
      ) {
