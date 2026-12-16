@@ -409,10 +409,23 @@ index 82a006369..ca4dac5b3 100644
                  null
              }
 diff --git a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SettingsViewModel.kt b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SettingsViewModel.kt
-index dfe7be26f..9d56ea280 100644
+index dfe7be26f..4f172d97c 100644
 --- a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SettingsViewModel.kt
 +++ b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SettingsViewModel.kt
-@@ -468,21 +468,17 @@ class SettingsViewModel @Inject constructor(
+@@ -164,11 +164,10 @@ class SettingsViewModel @Inject constructor(
+             val mode: SplitTunnelingMode,
+             val currentModeAppNames: List<CharSequence>,
+             val currentModeIps: List<String>,
+-            isFreeUser: Boolean,
+             override val iconRes: Int = if (isEnabled) R.drawable.feature_splittunneling_on else R.drawable.feature_splittunneling_off
+         ) : SettingViewState<Boolean>(
+             value = isEnabled,
+-            isRestricted = isFreeUser,
++            isRestricted = false,
+             titleRes = R.string.settings_split_tunneling_title,
+             settingValueView = SettingValue.SettingStringRes(if (isEnabled) R.string.split_tunneling_state_on else R.string.split_tunneling_state_off),
+             descriptionRes = R.string.settings_split_tunneling_description,
+@@ -468,21 +467,17 @@ class SettingsViewModel @Inject constructor(
              val currentModeAppNames =
                  installedAppsProvider.getNamesOfInstalledApps(settings.splitTunneling.currentModeApps())
  
@@ -445,7 +458,15 @@ index dfe7be26f..9d56ea280 100644
              SettingsViewState(
                  profileOverrideInfo = profileOverrideInfo,
                  netShield = netShieldSetting,
-@@ -534,8 +530,8 @@ class SettingsViewModel @Inject constructor(
+@@ -492,7 +487,6 @@ class SettingsViewModel @Inject constructor(
+                     mode = settings.splitTunneling.mode,
+                     currentModeAppNames = currentModeAppNames,
+                     currentModeIps = settings.splitTunneling.currentModeIps(),
+-                    isFreeUser = isFree,
+                 ),
+                 protocol = SettingViewState.Protocol(
+                     settings.protocol,
+@@ -534,8 +528,8 @@ class SettingsViewModel @Inject constructor(
                      isFreeUser = isFree,
                      defaultConnectionPreferences = SettingViewState.ConnectionPreferencesState.DefaultConnectionPreferences(
                          defaultConnection = defaultConnection,
@@ -563,6 +584,21 @@ index f0fa59945..f35af8d08 100644
                  onExcludeLocationClick = onExcludedLocationsRestricted,
              )
          } else {
+diff --git a/app/src/main/java/com/protonvpn/android/settings/data/EffectiveCurrentUserSettings.kt b/app/src/main/java/com/protonvpn/android/settings/data/EffectiveCurrentUserSettings.kt
+index 117769e30..805fdce79 100644
+--- a/app/src/main/java/com/protonvpn/android/settings/data/EffectiveCurrentUserSettings.kt
++++ b/app/src/main/java/com/protonvpn/android/settings/data/EffectiveCurrentUserSettings.kt
+@@ -99,8 +99,9 @@ abstract class BaseApplyEffectiveUserSettings(
+     ): LocalUserSettings {
+         val isUserPlusOrAbove = vpnUser?.isUserPlusOrAbove == true
+         val effectiveVpnAccelerator = !isUserPlusOrAbove || settings.vpnAccelerator
++        // Split tunneling is applied locally; allow signed-in Free users to use their saved settings.
+         val effectiveSplitTunneling =
+-            if (isUserPlusOrAbove) settings.splitTunneling
++            if (vpnUser != null) settings.splitTunneling
+             else SplitTunnelingSettings(isEnabled = false)
+         val lanConnections = isUserPlusOrAbove && settings.lanConnections
+         val defaultProfileId = when {
 diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
 index 27f498ff0..6602881ba 100644
 --- a/app/src/main/res/values-ar/strings.xml
@@ -1550,3 +1586,60 @@ index 5fa579cd8..b4070d044 100644
      }
  
      @Test
+diff --git a/app/src/test/java/com/protonvpn/app/redesign/settings/ui/SettingsViewModelTests.kt b/app/src/test/java/com/protonvpn/app/redesign/settings/ui/SettingsViewModelTests.kt
+index 3073f11bf..4cc5c71a9 100644
+--- a/app/src/test/java/com/protonvpn/app/redesign/settings/ui/SettingsViewModelTests.kt
++++ b/app/src/test/java/com/protonvpn/app/redesign/settings/ui/SettingsViewModelTests.kt
+@@ -47,6 +47,7 @@ import com.protonvpn.android.settings.data.CustomDnsSettings
+ import com.protonvpn.android.settings.data.EffectiveCurrentUserSettings
+ import com.protonvpn.android.settings.data.EffectiveCurrentUserSettingsFlow
+ import com.protonvpn.android.settings.data.LocalUserSettingsStoreProvider
++import com.protonvpn.android.settings.data.SplitTunnelingSettings
+ import com.protonvpn.android.settings.data.SettingsFeatureFlagsFlow
+ import com.protonvpn.android.tv.IsTvCheck
+ import com.protonvpn.android.tv.settings.FakeIsTvAutoConnectFeatureFlagEnabled
+@@ -291,6 +292,22 @@ class SettingsViewModelTests {
+         )
+     }
+ 
++    @Test
++    fun `split tunneling is not restricted for free users`() = testScope.runTest {
++        settingsManager.update { it.copy(splitTunneling = SplitTunnelingSettings(isEnabled = true)) }
++        testUserProvider.vpnUser = freeUser
++
++        val splitTunnelingState = settingsViewModel.viewState.first().splitTunneling
++
++        assertCommonProperties(
++            expectedValue = true,
++            expectedTitle = R.string.settings_split_tunneling_title,
++            expectedSettingValue = SettingValue.SettingStringRes(R.string.split_tunneling_state_on),
++            expectedIsRestricted = false,
++            settingState = splitTunnelingState,
++        )
++    }
++
+     @Test
+     fun `GIVEN business essential user WHEN enabling NetShield THEN NetShield setting is on`() = testScope.runTest {
+         testUserProvider.vpnUser = businessEssentialUser
+diff --git a/app/src/test/java/com/protonvpn/app/settings/data/EffectiveCurrentUserSettingsFlowTests.kt b/app/src/test/java/com/protonvpn/app/settings/data/EffectiveCurrentUserSettingsFlowTests.kt
+index b22ab5216..63b7a5ae8 100644
+--- a/app/src/test/java/com/protonvpn/app/settings/data/EffectiveCurrentUserSettingsFlowTests.kt
++++ b/app/src/test/java/com/protonvpn/app/settings/data/EffectiveCurrentUserSettingsFlowTests.kt
+@@ -163,7 +163,7 @@ class EffectiveCurrentUserSettingsFlowTests {
+     }
+ 
+     @Test
+-    fun `Split tunnel empty when restricted`() = testScope.runTest {
++    fun `Split tunneling settings are available to free users`() = testScope.runTest {
+         val splitTunnel = SplitTunnelingSettings(
+             isEnabled = true,
+             mode = SplitTunnelingMode.EXCLUDE_ONLY,
+@@ -173,7 +173,7 @@ class EffectiveCurrentUserSettingsFlowTests {
+         rawSettingsFlow.update { it.copy(splitTunneling = splitTunnel) }
+         assertEquals(splitTunnel, effectiveSettings().splitTunneling)
+         testUserProvider.vpnUser = freeUser
+-        assertEquals(SplitTunnelingSettings(), effectiveSettings().splitTunneling)
++        assertEquals(splitTunnel, effectiveSettings().splitTunneling)
+     }
+ 
+     // The Favorite functionality is based on defaultProfileId.

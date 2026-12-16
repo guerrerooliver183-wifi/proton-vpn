@@ -22,7 +22,7 @@ jobs:
           ref: master
           fetch-depth: 0
 
-      - name: Apply Free and Plus countries UI patch
+      - name: Apply limited Free and Plus features patch
         working-directory: proton-vpn
         run: patch -p1 < "$GITHUB_WORKSPACE/patches/unlock-premium-client-limited.patch"
 
