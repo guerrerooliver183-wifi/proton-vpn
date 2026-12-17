@@ -1,3 +1,56 @@
+diff --git a/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/AddExcludedLocation.kt b/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/AddExcludedLocation.kt
+index c6fd59616..24b6970d3 100644
+--- a/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/AddExcludedLocation.kt
++++ b/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/AddExcludedLocation.kt
+@@ -46,15 +46,6 @@ class AddExcludedLocation @Inject constructor(
+             return
+         }
+ 
+-        if(vpnUser.isFreeUser) {
+-            ProtonLogger.logCustom(
+-                category = LogCategory.SETTINGS,
+-                message = "Cannot add excluded location: free VPN user is not allowed",
+-            )
+-
+-            return
+-        }
+-
+         excludedLocationsDao.insert(entity = excludedLocation.toEntity(userId = vpnUser.userId))
+     }
+ 
+diff --git a/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/ObserveExcludedLocations.kt b/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/ObserveExcludedLocations.kt
+index 20313ba3f..ae1194552 100644
+--- a/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/ObserveExcludedLocations.kt
++++ b/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/ObserveExcludedLocations.kt
+@@ -63,7 +63,7 @@ class ObserveExcludedLocations @Inject constructor(
+             initialValue = null,
+         )
+ 
+-    operator fun invoke(skipFreeUsers: Boolean = true): Flow<ExcludedLocations> = currentUser.vpnUserFlow
++    operator fun invoke(skipFreeUsers: Boolean = false): Flow<ExcludedLocations> = currentUser.vpnUserFlow
+         .flatMapLatest { vpnUser ->
+             if (vpnUser == null || (vpnUser.isFreeUser && skipFreeUsers)) {
+                 flowOf(value = ExcludedLocations.Empty)
+diff --git a/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/RemoveExcludedLocation.kt b/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/RemoveExcludedLocation.kt
+index b57d7ade9..141ce80f9 100644
+--- a/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/RemoveExcludedLocation.kt
++++ b/app/src/main/java/com/protonvpn/android/excludedlocations/usecases/RemoveExcludedLocation.kt
+@@ -46,15 +46,6 @@ class RemoveExcludedLocation @Inject constructor(
+             return
+         }
+ 
+-        if(vpnUser.isFreeUser) {
+-            ProtonLogger.logCustom(
+-                category = LogCategory.SETTINGS,
+-                message = "Cannot remove excluded location: free VPN user is not allowed",
+-            )
+-
+-            return
+-        }
+-
+         excludedLocationsDao.delete(entity = excludedLocation.toEntity(userId = vpnUser.userId))
+     }
+ 
 diff --git a/app/src/main/java/com/protonvpn/android/redesign/countries/ui/CountriesViewModel.kt b/app/src/main/java/com/protonvpn/android/redesign/countries/ui/CountriesViewModel.kt
 index 479cde329..627e38631 100644
 --- a/app/src/main/java/com/protonvpn/android/redesign/countries/ui/CountriesViewModel.kt
@@ -478,10 +531,10 @@ index dfe7be26f..4f172d97c 100644
                      excludeLocationsPreferences = excludedLocationPreferences,
                  ),
 diff --git a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SubSettings.kt b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SubSettings.kt
-index 45b9679f6..6a9525171 100644
+index 45b9679f6..d1736b37c 100644
 --- a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SubSettings.kt
 +++ b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/SubSettings.kt
-@@ -405,9 +405,6 @@ fun SubSettingsRoute(
+@@ -405,15 +405,9 @@ fun SubSettingsRoute(
                          onDefaultConnectionClick = {
                              onNavigateToSubSetting(SubSettingsScreen.Type.DefaultConnection)
                          },
@@ -491,6 +544,12 @@ index 45b9679f6..6a9525171 100644
                          onExcludeLocationClick = {
                              onNavigateToSubSetting(SubSettingsScreen.Type.ExcludedLocations)
                          },
+-                        onExcludedLocationsRestricted = {
+-                            upgradeDialogLauncher.launch(context, UpgradeSource.EXCLUDE_LOCATIONS, UpgradeTrigger.SETTINGS)
+-                        },
+                         onDeleteExcludedLocationClick = settingsChangeViewModel::onRemoveExcludedLocation,
+                         onExcludedLocationsFeatureDiscovered = viewModel::onExcludedLocationsDiscovered,
+                         snackbarHostState = snackbarHostState,
 diff --git a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesFreeContent.kt b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesFreeContent.kt
 index 40df60df2..b57a6432c 100644
 --- a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesFreeContent.kt
@@ -547,43 +606,64 @@ index 40df60df2..b57a6432c 100644
              onDefaultConnectionClick = {},
              onExcludeLocationClick = {},
          )
+diff --git a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesPaidContent.kt b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesPaidContent.kt
+index 861979a64..02b78a9a5 100644
+--- a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesPaidContent.kt
++++ b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesPaidContent.kt
+@@ -97,7 +97,8 @@ fun ConnectionPreferencesPaidContent(
+                         Text(
+                             modifier = Modifier.weight(weight = 1f, fill = true),
+                             text = if (predefinedTitle == null) {
+-                                connectIntentPrimaryLabel?.label().orEmpty()
++                                connectIntentPrimaryLabel?.label()
++                                    ?: if (state.isFreeUser) stringResource(id = R.string.fastest_free_server) else ""
+                             } else {
+                                 stringResource(id = predefinedTitle)
+                             }
 diff --git a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesSetting.kt b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesSetting.kt
-index f0fa59945..f35af8d08 100644
+index f0fa59945..b1b50cc67 100644
 --- a/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesSetting.kt
 +++ b/app/src/main/java/com/protonvpn/android/redesign/settings/ui/connectionpreferences/ConnectionPreferencesSetting.kt
-@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
- import androidx.compose.ui.Modifier
- import androidx.compose.ui.res.stringResource
- import com.protonvpn.android.R
-+import com.protonvpn.android.redesign.vpn.ui.label
- import com.protonvpn.android.redesign.settings.ui.SettingsViewModel.SettingViewState
- import com.protonvpn.android.redesign.settings.ui.SubSettingWithLazyContent
- import com.protonvpn.android.redesign.settings.ui.excludedlocations.ExcludedLocationsViewModel.ExcludedLocationUiItem
-@@ -34,7 +35,6 @@ fun ConnectionPreferencesSetting(
+@@ -34,9 +34,7 @@ fun ConnectionPreferencesSetting(
      state: SettingViewState.ConnectionPreferencesState,
      onClose: () -> Unit,
      onDefaultConnectionClick: () -> Unit,
 -    onDefaultConnectionRestricted: () -> Unit,
      onExcludeLocationClick: () -> Unit,
-     onExcludedLocationsRestricted: () -> Unit,
+-    onExcludedLocationsRestricted: () -> Unit,
      onDeleteExcludedLocationClick: (ExcludedLocationUiItem.Location) -> Unit,
-@@ -49,9 +49,15 @@ fun ConnectionPreferencesSetting(
+     onExcludedLocationsFeatureDiscovered: () -> Unit,
+     snackbarHostState: SnackbarHostState,
+@@ -48,21 +46,13 @@ fun ConnectionPreferencesSetting(
+         onClose = onClose,
          snackbarHostState = snackbarHostState,
      ) {
-         if (state.isFreeUser) {
-+            val defaultConnectionPreferences = state.defaultConnectionPreferences
-+            val defaultConnectionSummary = defaultConnectionPreferences.predefinedTitle?.let { title ->
-+                stringResource(id = title)
-+            } ?: defaultConnectionPreferences.connectIntentPrimaryLabel?.label()
-+                ?: stringResource(id = R.string.fastest_free_server)
-             ConnectionPreferencesFreeContent(
-+                defaultConnectionSummary = defaultConnectionSummary,
-                 modifier = Modifier.fillMaxWidth(),
+-        if (state.isFreeUser) {
+-            ConnectionPreferencesFreeContent(
+-                modifier = Modifier.fillMaxWidth(),
 -                onDefaultConnectionClick = onDefaultConnectionRestricted,
-+                onDefaultConnectionClick = onDefaultConnectionClick,
-                 onExcludeLocationClick = onExcludedLocationsRestricted,
-             )
-         } else {
+-                onExcludeLocationClick = onExcludedLocationsRestricted,
+-            )
+-        } else {
+-            ConnectionPreferencesPaidContent(
+-                modifier = Modifier.fillMaxWidth(),
+-                state = state,
+-                onDefaultConnectionClick = onDefaultConnectionClick,
+-                onExcludeLocationClick = onExcludeLocationClick,
+-                onDeleteExcludedLocationClick = onDeleteExcludedLocationClick,
+-                onExcludedLocationsFeatureDiscovered = onExcludedLocationsFeatureDiscovered,
+-            )
+-        }
++        ConnectionPreferencesPaidContent(
++            modifier = Modifier.fillMaxWidth(),
++            state = state,
++            onDefaultConnectionClick = onDefaultConnectionClick,
++            onExcludeLocationClick = onExcludeLocationClick,
++            onDeleteExcludedLocationClick = onDeleteExcludedLocationClick,
++            onExcludedLocationsFeatureDiscovered = onExcludedLocationsFeatureDiscovered,
++        )
+     }
+ }
 diff --git a/app/src/main/java/com/protonvpn/android/settings/data/EffectiveCurrentUserSettings.kt b/app/src/main/java/com/protonvpn/android/settings/data/EffectiveCurrentUserSettings.kt
 index 117769e30..805fdce79 100644
 --- a/app/src/main/java/com/protonvpn/android/settings/data/EffectiveCurrentUserSettings.kt
@@ -1103,6 +1183,51 @@ index 594578f3e..52b433890 100644
      <string name="country_filter_countries_list_header">Countries (%1$d)</string>
      <string name="country_filter_cities_list_header">Cities (%1$d)</string>
      <string name="country_filter_states_list_header">States (%1$d)</string>
+diff --git a/app/src/test/java/com/protonvpn/app/excludedlocations/usecases/AddExcludedLocationTests.kt b/app/src/test/java/com/protonvpn/app/excludedlocations/usecases/AddExcludedLocationTests.kt
+index 345a79cd0..7b0931c67 100644
+--- a/app/src/test/java/com/protonvpn/app/excludedlocations/usecases/AddExcludedLocationTests.kt
++++ b/app/src/test/java/com/protonvpn/app/excludedlocations/usecases/AddExcludedLocationTests.kt
+@@ -128,11 +128,16 @@ class AddExcludedLocationTests {
+     }
+ 
+     @Test
+-    fun `GIVEN free vpn user WHEN adding excluded location THEN no excluded location is added`() = testScope.runTest {
++    fun `GIVEN free vpn user WHEN adding excluded location THEN excluded location is added`() = testScope.runTest {
+         testUserProvider.vpnUser = TestUser.freeUser.vpnUser
+-        val expectedExcludedLocations = ExcludedLocations.Empty
++        val excludedLocation = TestExcludedLocation.create()
++        val expectedExcludedLocations = ExcludedLocations(
++            allLocations = listOf(
++                TestExcludedLocation.create(id = 1L),
++            )
++        )
+ 
+-        addExcludedLocation(excludedLocation = TestExcludedLocation.create())
++        addExcludedLocation(excludedLocation = excludedLocation)
+ 
+         observeExcludedLocations().test {
+             val excludedLocations = awaitItem()
+diff --git a/app/src/test/java/com/protonvpn/app/excludedlocations/usecases/RemoveExcludedLocationTests.kt b/app/src/test/java/com/protonvpn/app/excludedlocations/usecases/RemoveExcludedLocationTests.kt
+index 64c2f8751..dbfe7eb34 100644
+--- a/app/src/test/java/com/protonvpn/app/excludedlocations/usecases/RemoveExcludedLocationTests.kt
++++ b/app/src/test/java/com/protonvpn/app/excludedlocations/usecases/RemoveExcludedLocationTests.kt
+@@ -134,14 +134,14 @@ class RemoveExcludedLocationTests {
+     }
+ 
+     @Test
+-    fun `GIVEN free vpn user WHEN removing excluded location THEN no excluded location is removed`() = testScope.runTest {
++    fun `GIVEN free vpn user WHEN removing excluded location THEN excluded location is removed`() = testScope.runTest {
+         val freeVpnUser = TestUser.freeUser.vpnUser
+         testUserProvider.vpnUser = freeVpnUser
+         val excludedLocation = TestExcludedLocation.create()
+         val expectedExcludedLocations = ExcludedLocations.Empty
+         excludedLocationsDao.insert(entity = excludedLocation.toEntity(userId = TestAccount1.userId))
+ 
+-        removeExcludedLocation(excludedLocation = TestExcludedLocation.create())
++        removeExcludedLocation(excludedLocation = excludedLocation)
+ 
+         observeExcludedLocations().test {
+             val excludedLocations = awaitItem()
 diff --git a/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt b/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt
 index b237e39af..d9dcb74b4 100644
 --- a/app/src/test/java/com/protonvpn/app/redesign/countries/CountriesViewModelTests.kt
